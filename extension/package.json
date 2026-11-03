@@ -417,7 +417,7 @@
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run build:runner && npm run compile",
     "prepackage": "node ./scripts/check-release-node.js",
-    "package": "vsce package",
+    "package": "vsce package --baseContentUrl https://github.com/NicoARD/another-linq-tool/blob/HEAD/extension --baseImagesUrl https://github.com/NicoARD/another-linq-tool/raw/HEAD/extension",
     "postpackage": "node ./scripts/check-package.js",
     "release:check": "npm run package"
   },
