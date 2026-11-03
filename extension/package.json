@@ -3,7 +3,7 @@
   "displayName": "Another LINQ Tool",
   "description": "Run C# scripts as interactive LINQ query windows.",
   "icon": "./icon.png",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "publisher": "N-Tsoulos",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -311,17 +311,17 @@
         },
         {
           "command": "linqRunner.collection.run",
-          "when": "notebookType == linqRunner.collection",
+          "when": "notebookType == linqRunner.collection && notebookCellType == code",
           "group": "inline@1"
         },
         {
           "command": "linqRunner.collection.debug",
-          "when": "notebookType == linqRunner.collection",
+          "when": "notebookType == linqRunner.collection && notebookCellType == code",
           "group": "inline@2"
         },
         {
           "command": "linqRunner.collection.clear",
-          "when": "notebookType == linqRunner.collection",
+          "when": "notebookType == linqRunner.collection && notebookCellType == code",
           "group": "inline@3"
         }
       ],

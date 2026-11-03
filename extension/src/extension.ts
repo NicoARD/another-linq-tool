@@ -10,6 +10,8 @@ import { resolveManagedRunner, selectRunnerFramework } from './runtimeManager';
 import { registerLanguageModelTools } from './lmTools';
 import { CollectionNotebook, collectionOptions, collectionPrelude, collectionType } from './collectionNotebook';
 import { StatefulNotebook, statefulType } from './statefulNotebook';
+
+let collections: CollectionNotebook | undefined;
 let client: RunnerClient | undefined;
 let clientLaunchKey: string | undefined;
 let output: vscode.OutputChannel;
@@ -34,10 +36,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     updateStatusBar();
 
     registerLanguageModelTools(context, profiles);
-    context.subscriptions.push(new CollectionNotebook(context, profiles, profile => getClient(
+    collections = new CollectionNotebook(context, profiles, profile => getClient(
         context, profile?.assemblies ?? [], profile?.packages ?? [], profile?.targetFramework,
-        profile?.efCoreVersion, profile?.provider,
-    )));
+        profile?.efCoreVersion, profile?.provider, true,
+    ));
+    context.subscriptions.push(collections);
     context.subscriptions.push(new StatefulNotebook(context, profiles, profile => getClient(
         context, profile?.assemblies ?? [], profile?.packages ?? [], profile?.targetFramework,
         profile?.efCoreVersion, profile?.provider, true,
@@ -135,7 +138,7 @@ async function provideCompletionItems(
         const profile = await profiles.resolveActive(collection.metadata.profile);
         const prelude = collectionPrelude(cell, profile);
         const namespaceMatch = /^\s*(?:\/\/\s*)?@namespace\s+(.*)$/i.exec(document.lineAt(position.line).text.slice(0, position.character));
-        const client = await getClient(context, profile?.assemblies ?? [], profile?.packages ?? [], profile?.targetFramework, profile?.efCoreVersion, profile?.provider);
+        const client = await collections!.client(collection, profile);
         const options = collectionOptions(profile, collection.metadata.namespaces);
         const result = await client.complete(prelude + document.getText(), prelude.length + document.offsetAt(position),
             profile?.assemblies ?? [], options.imports, profile?.packages ?? [], options.db, Boolean(namespaceMatch), cancellationToken);

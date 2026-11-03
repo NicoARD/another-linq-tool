@@ -2,9 +2,11 @@ import { randomUUID } from 'crypto';
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { ExecuteResult } from './runnerClient';
 
+export type CollectionRole = 'prelude' | 'script' | 'markdown';
+
 export interface CollectionCell {
     id: string;
-    role: 'prelude' | 'script';
+    role: CollectionRole;
     source: string;
     result?: ExecuteResult;
     inputHash?: string;
@@ -52,15 +54,15 @@ export function parseCollection(xml: string): ScriptCollection {
     const cells: CollectionCell[] = (root.Cell ?? []).map((raw: Record<string, unknown>) => {
         const id = raw['@_id'];
         const role = raw['@_role'];
-        if (typeof id !== 'string' || !id || ids.has(id) || (role !== 'prelude' && role !== 'script')) {
-            throw new Error('Every collection cell needs a unique id and a prelude or script role.');
+        if (typeof id !== 'string' || !id || ids.has(id) || (role !== 'prelude' && role !== 'script' && role !== 'markdown')) {
+            throw new Error('Every collection cell needs a unique id and a prelude, script, or markdown role.');
         }
         ids.add(id);
         if (raw.Source !== undefined && typeof raw.Source !== 'string') {
             throw new Error('Cell Source must contain text, not XML elements.');
         }
         const cell: CollectionCell = { id, role, source: (raw.Source as string) ?? '' };
-        if (raw.Output !== undefined) {
+        if (raw.Output !== undefined && role !== 'markdown') {
             const output = JSON.parse(String(raw.Output));
             if (!output || !['success', 'compileError', 'runtimeError', 'infrastructureError', 'cancelled'].includes(output.status)
                 || typeof output.elapsedMs !== 'number') {
@@ -73,8 +75,9 @@ export function parseCollection(xml: string): ScriptCollection {
         }
         return cell;
     });
-    if (!cells.length || cells[0].role !== 'prelude' || cells.slice(1).some(cell => cell.role !== 'script')) {
-        throw new Error('A collection must start with exactly one prelude cell, followed by script cells.');
+    const code = cells.filter(cell => cell.role !== 'markdown');
+    if (!code.length || code[0].role !== 'prelude' || code.slice(1).some(cell => cell.role !== 'script')) {
+        throw new Error('A collection must contain exactly one prelude cell before its script cells; Markdown cells may appear anywhere.');
     }
     const namespaces = root.Namespaces?.Namespace ?? [];
     if (!namespaces.every((value: unknown) => typeof value === 'string')) {
@@ -97,9 +100,9 @@ export function writeCollection(collection: ScriptCollection): string {
             ...(collection.namespaceSource !== undefined ? { NamespaceSource: collection.namespaceSource } : {}),
             Cell: collection.cells.map(cell => ({
                 '@_id': cell.id, '@_role': cell.role,
-                ...(cell.result && cell.inputHash ? { '@_inputHash': cell.inputHash } : {}),
+                ...(cell.role !== 'markdown' && cell.result && cell.inputHash ? { '@_inputHash': cell.inputHash } : {}),
                 Source: cell.source,
-                ...(cell.result ? { Output: JSON.stringify(cell.result) } : {}),
+                ...(cell.role !== 'markdown' && cell.result ? { Output: JSON.stringify(cell.result) } : {}),
             })),
         },
     });

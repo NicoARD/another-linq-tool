@@ -40,6 +40,8 @@ export class StatefulSerializer implements vscode.NotebookSerializer {
 interface Kernel {
     client: RunnerClient;
     identity: string;
+    /** Distinguishes executions of this kernel from counters restored from disk or from an earlier kernel. */
+    session: string;
     order: number;
 }
 
@@ -50,6 +52,8 @@ export class StatefulNotebook implements vscode.Disposable {
     private readonly starting = new Map<string, Promise<Kernel>>();
     private readonly queues = new Map<string, Promise<void>>();
     private readonly busy = new Set<string>();
+    private readonly normalizing = new Set<string>();
+    private readonly statusChanged = new vscode.EventEmitter<void>();
 
     constructor(private readonly context: vscode.ExtensionContext, private readonly profiles: ProfileManager,
         private readonly createClient: (profile?: ResolvedProfile) => Promise<RunnerClient>) {
@@ -58,11 +62,17 @@ export class StatefulNotebook implements vscode.Disposable {
         this.controller.supportsExecutionOrder = true;
         this.controller.executeHandler = cells => { void this.schedule(cells, false); };
         this.disposables.push(this.controller,
+            this.statusChanged,
             vscode.workspace.registerNotebookSerializer(statefulType, new StatefulSerializer(), { transientOutputs: false }),
             vscode.workspace.onDidOpenNotebookDocument(notebook => {
                 if (notebook.notebookType === statefulType) { this.controller.updateNotebookAffinity(notebook, vscode.NotebookControllerAffinity.Preferred); }
             }),
             vscode.workspace.onDidCloseNotebookDocument(notebook => this.reset(notebook)),
+            vscode.workspace.onDidChangeNotebookDocument(event => {
+                if (event.notebook.notebookType === statefulType && event.contentChanges.length) {
+                    void this.normalize(event.notebook).catch(error => vscode.window.showErrorMessage(String(error)));
+                }
+            }),
             vscode.window.tabGroups.onDidChangeTabs(event => {
                 for (const tab of event.closed) {
                     if (!(tab.input instanceof vscode.TabInputNotebook) || tab.input.notebookType !== statefulType) { continue; }
@@ -116,11 +126,17 @@ export class StatefulNotebook implements vscode.Disposable {
                 },
             }, '.', ' '),
             vscode.notebooks.registerNotebookCellStatusBarItemProvider(statefulType, {
+                onDidChangeCellStatusBarItems: this.statusChanged.event,
                 provideCellStatusBarItems: cell => {
-                    const item = new vscode.NotebookCellStatusBarItem(cell.metadata.executionOrder
-                        ? `Last execution: ${cell.metadata.executionOrder}` : 'Not executed in this session', vscode.NotebookCellStatusBarAlignment.Left);
+                    if (cell.kind !== vscode.NotebookCellKind.Code) { return []; }
+                    const order = cell.metadata.executionOrder as number | undefined;
+                    const kernel = this.kernels.get(cell.notebook.uri.toString());
+                    const live = Boolean(order) && Boolean(kernel) && cell.metadata.session === kernel!.session;
+                    const item = new vscode.NotebookCellStatusBarItem(
+                        live ? `Last execution: ${order}` : order ? `Saved result (execution ${order}, not run in this session)` : 'Not executed in this session',
+                        vscode.NotebookCellStatusBarAlignment.Left);
                     item.tooltip = 'Saved outputs do not restore live variables. Restart and Run All rebuilds notebook state.';
-                    return item;
+                    return [item];
                 },
             }),
         );
@@ -131,6 +147,32 @@ export class StatefulNotebook implements vscode.Disposable {
         for (const kernel of this.kernels.values()) { kernel.client.dispose(); }
         this.kernels.clear();
         this.disposables.forEach(item => item.dispose());
+    }
+
+    /**
+     * VS Code clones cell metadata when cells are copied, so a pasted cell carries the original's id and
+     * execution counter. Ids name debug source files, so duplicates must be resolved as soon as they appear.
+     */
+    private async normalize(notebook: vscode.NotebookDocument): Promise<void> {
+        const key = notebook.uri.toString();
+        if (this.normalizing.has(key) || notebook.isClosed) { return; }
+        this.normalizing.add(key);
+        try {
+            const ids = new Set<string>();
+            const edits: vscode.NotebookEdit[] = [];
+            for (const cell of notebook.getCells()) {
+                const id = cell.metadata.id;
+                if (id && !ids.has(id)) { ids.add(id); continue; }
+                const { executionOrder: _order, session: _session, ...rest } = cell.metadata;
+                edits.push(vscode.NotebookEdit.updateCellMetadata(cell.index, { ...rest, id: randomUUID() }));
+            }
+            if (edits.length) {
+                const edit = new vscode.WorkspaceEdit();
+                edit.set(notebook.uri, edits);
+                await vscode.workspace.applyEdit(edit);
+                this.statusChanged.fire();
+            }
+        } finally { this.normalizing.delete(key); }
     }
 
     private active(): vscode.NotebookDocument | undefined {
@@ -183,12 +225,13 @@ export class StatefulNotebook implements vscode.Disposable {
             return kernel;
         }
         const pending = this.createClient(profile).then(client => {
-            const created = { client, identity, order: 0 };
+            const created: Kernel = { client, identity, session: randomUUID(), order: 0 };
             if (this.starting.get(key) !== pending || notebook.isClosed) {
                 client.dispose();
                 throw new Error('Notebook kernel initialization was cancelled.');
             }
             this.kernels.set(key, created);
+            this.statusChanged.fire();
             return created;
         });
         this.starting.set(key, pending);
@@ -226,21 +269,26 @@ export class StatefulNotebook implements vscode.Disposable {
             const kernel = await this.kernel(cell.notebook, profile);
             const options = collectionOptions(profile);
             execution.executionOrder = ++kernel.order;
-            const sources = await writeCellSources(this.context, cell.notebook);
-            const debugSource = { sourcePath: sources[cell.index].path, sourceOffset: 0,
-                sourceChecksum: createHash('sha256').update(cell.document.getText()).digest('hex') };
+            // Every submission is compiled with debug information against its own source file so that a
+            // later Debug Cell can step into functions defined by earlier cells. Only this cell is written here.
+            let sourcePath: string;
             if (debug) {
                 const prepared = await prepareCellDebug(this.context, cell.notebook, cell, kernel.client, true);
                 session = prepared.session;
+                sourcePath = prepared.sourcePath;
+            } else {
+                sourcePath = (await writeCellSources(this.context, cell.notebook, [cell]))[0].path;
             }
+            const debugSource = { sourcePath, sourceOffset: 0, sourceChecksum: createHash('sha256').update(cell.document.getText()).digest('hex') };
             const result = await kernel.client.execute(cell.document.getText(),
                 vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000),
                 profile?.assemblies ?? [], options.imports, profile?.packages ?? [], options.db, execution.token, debugSource, true);
             await execution.replaceOutput([output(result, 'inline')]);
             const edit = new vscode.WorkspaceEdit();
             edit.set(cell.notebook.uri, [vscode.NotebookEdit.updateCellMetadata(cell.index,
-                { ...cell.metadata, id: cell.metadata.id || randomUUID(), executionOrder: kernel.order })]);
+                { ...cell.metadata, id: cell.metadata.id || randomUUID(), executionOrder: kernel.order, session: kernel.session })]);
             await vscode.workspace.applyEdit(edit);
+            this.statusChanged.fire();
             success = result.status === 'success';
             if (execution.token.isCancellationRequested || result.status === 'cancelled') { this.reset(cell.notebook); }
         } catch (error) {
@@ -261,6 +309,7 @@ export class StatefulNotebook implements vscode.Disposable {
         this.kernels.get(key)?.client.dispose();
         this.kernels.delete(key);
         this.starting.delete(key);
+        this.statusChanged.fire();
     }
 
     private async restart(runAll: boolean): Promise<void> {

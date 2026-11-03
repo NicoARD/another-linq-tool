@@ -59,7 +59,8 @@ Restart the kernel to clear state.
 
 **Collections** (`.linqc` / `.csxc`) keep blocks independent: a shared prelude
 runs before every block, so each block starts from the same setup without
-sharing variables. Results are saved with the file.
+sharing variables. Results are saved with the file, and Markdown cells can
+be added for notes.
 
 Both offer cell IntelliSense, breakpoints with F5, saved outputs, clear
 controls, and an XML/UI view switcher.
@@ -108,10 +109,20 @@ headings, explanations, and notes through the native notebook controls.
 | **XML** / **Notebook UI** | Switch between the XML source and notebook editor |
 
 Each notebook owns an isolated runner. Restarting or cancelling one does
-not affect another notebook or an independent collection. A profile's
+not affect another notebook, a collection, or `.linq` scripts. A profile's
 imports, assemblies, packages, and configured `Db` are available, but its
 prelude is not run automatically. Put reusable setup in an ordinary cell.
 The configured DbContext stays alive for that notebook session.
+
+A kernel is bound to the profile it started with. Editing that profile's
+settings, or changing the active profile while the notebook follows it,
+makes the next cell run fail with a message asking you to **Restart Kernel**;
+restarting picks up the new settings and clears live state.
+
+Each code cell's status bar shows **Last execution: N** for cells run by
+the current kernel. Counters restored from a saved file, or left over from
+a kernel that was restarted or cancelled, are labelled as saved results
+that have not run in this session.
 
 **Execution order matters.** Editing or deleting a cell does not reverse
 its previous effects. Completion reflects executed submissions, not simply
@@ -159,6 +170,17 @@ The second cell is the **shared prelude**. Every script block runs independently
 with the profile prelude followed by this shared setup and that block's code.
 Variables and database contexts are not shared between blocks. **Run All**
 runs each script with its own setup; running the prelude alone checks it.
+
+Markdown cells can be added anywhere after the prelude through the native
+notebook controls. They are saved with the collection, never executed, and
+do not count towards script numbering. The namespaces and prelude blocks
+are always code cells; a Markdown cell inserted above them moves below.
+
+Each open collection owns its own runner process, separate from the one
+used by `.linq` scripts and from other collections. Running or completing
+code elsewhere with a different profile never restarts a collection's
+runner while a block is executing. The runner is replaced only when the
+collection's profile changes its assemblies, packages, or runtime.
 
 Use a block's play button or **Shift+Enter** to run it. Set breakpoints in a
 block and press **F5**, or use **Debug Block**, to attach the .NET debugger.

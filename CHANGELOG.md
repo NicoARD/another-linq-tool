@@ -2,6 +2,16 @@
 
 All notable changes to Another LINQ Tool are documented in this file.
 
+## 1.5.2
+
+- Give each open `.linqc` collection its own runner process, so running or completing `.linq` scripts with a different profile no longer kills a block mid-execution or forces a cold restart on every profile switch.
+- Support Markdown cells in collections: they are saved with a `markdown` role, skipped by Run All and Clear, excluded from script numbering, and never converted to C# on save. Older files open unchanged.
+- Keep the namespaces and prelude blocks as code cells when a Markdown cell is inserted above them or a block is changed to Markdown.
+- Assign fresh ids to copied or pasted `.linqnb` cells immediately, so cell debugging maps breakpoints and stack frames to the right cell and pasted cells do not inherit execution counters.
+- Label stateful notebook counters restored from disk or left by a restarted or cancelled kernel as saved results, and only show **Last execution** for cells the current kernel ran.
+- Write only the executing cell's source when running a stateful notebook cell; all sources are still written when debugging.
+- Document that editing a notebook's profile requires **Restart Kernel**.
+
 ## 1.5.1
 
 - Add `.linqnb` and `.csxnb` stateful C# notebooks with Markdown cells, per-notebook kernels, shared variables/imports/DbContext, ordered execution, live completion, saved outputs, restart controls, and cell debugging.

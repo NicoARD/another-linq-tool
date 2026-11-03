@@ -26,15 +26,20 @@ function mapSources(message: unknown, sources: CellSource[], toAdapter: boolean)
     }
 }
 
+/**
+ * Writes the given cells (all cells by default) to the notebook's debug source folder and returns
+ * one entry per written cell, in input order.
+ */
 export async function writeCellSources(
     context: vscode.ExtensionContext,
     notebook: vscode.NotebookDocument,
+    cells: readonly vscode.NotebookCell[] = notebook.getCells(),
 ): Promise<CellSource[]> {
     const identity = createHash('sha256').update(notebook.uri.toString()).digest('hex').slice(0, 24);
     const directory = vscode.Uri.joinPath(context.globalStorageUri, 'collection-debug', identity);
     await vscode.workspace.fs.createDirectory(directory);
     const sources: CellSource[] = [];
-    for (const item of notebook.getCells()) {
+    for (const item of cells) {
         const id = createHash('sha256').update(item.metadata.id || item.document.uri.toString()).digest('hex').slice(0, 24);
         const file = vscode.Uri.joinPath(directory, `${id}.csx`);
         await vscode.workspace.fs.writeFile(file, Buffer.from(item.document.getText(), 'utf8'));

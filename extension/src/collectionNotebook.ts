@@ -21,6 +21,15 @@ export function collectionPrelude(cell: vscode.NotebookCell, profile?: ResolvedP
 
 function encode(value: string): Uint8Array { return Buffer.from(value, 'utf8'); }
 function decode(value: Uint8Array): string { return Buffer.from(value).toString('utf8'); }
+const isCode = (cell: { kind: vscode.NotebookCellKind }): boolean => cell.kind === vscode.NotebookCellKind.Code;
+
+/** Human-readable label for a cell: namespaces, shared prelude, or "Script N" counting code cells only. */
+export function cellLabel(cell: vscode.NotebookCell): string {
+    if (cell.metadata.role === 'namespaces') { return 'Namespaces'; }
+    if (cell.metadata.role === 'prelude') { return 'Shared prelude'; }
+    const codeBefore = cell.notebook.getCells().slice(0, cell.index).filter(isCode).length;
+    return `Script ${Math.max(1, codeBefore - 1)}`;
+}
 
 export function output(result: ExecuteResult, location: string): vscode.NotebookCellOutput {
     const body = location === 'panel' ? '' : `<details open><summary>${result.status} - ${result.elapsedMs} ms</summary>${renderBody(result)}</details>`;
@@ -40,9 +49,11 @@ export class CollectionSerializer implements vscode.NotebookSerializer {
                 : '@namespace System.Text'), 'linq-csx');
         namespaces.metadata = { id: 'collection-namespaces', role: 'namespaces' };
         const data = new vscode.NotebookData([namespaces, ...collection.cells.map(cell => {
-            const value = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, cell.source, 'linq-csx');
+            const markdown = cell.role === 'markdown';
+            const value = new vscode.NotebookCellData(markdown ? vscode.NotebookCellKind.Markup : vscode.NotebookCellKind.Code,
+                cell.source, markdown ? 'markdown' : 'linq-csx');
             value.metadata = { id: cell.id, role: cell.role, inputHash: cell.inputHash };
-            value.outputs = cell.result ? [output(cell.result, collection.outputLocation)] : [];
+            value.outputs = !markdown && cell.result ? [output(cell.result, collection.outputLocation)] : [];
             return value;
         })]);
         data.metadata = { profile: collection.profile, namespaces: [], outputLocation: collection.outputLocation };
@@ -50,21 +61,28 @@ export class CollectionSerializer implements vscode.NotebookSerializer {
     }
 
     serializeNotebook(data: vscode.NotebookData): Uint8Array {
+        const ids = new Set<string>();
+        const cells = data.cells.filter(cell => cell.metadata?.role !== 'namespaces').map(cell => {
+            const markdown = !isCode(cell);
+            const resultItem = markdown ? undefined : cell.outputs?.flatMap(item => item.items).find(item => item.mime === resultMime);
+            let id: string = cell.metadata?.id;
+            if (!id || ids.has(id)) { id = randomUUID(); }
+            ids.add(id);
+            return {
+                id, role: markdown ? 'markdown' : 'script', source: cell.value,
+                ...(resultItem ? { result: JSON.parse(decode(resultItem.data)), inputHash: cell.metadata?.inputHash } : {}),
+            } as CollectionCell;
+        });
+        // The first code cell is always the shared prelude; Markdown cells may sit anywhere around it.
+        const prelude = cells.find(cell => cell.role === 'script');
+        if (prelude) { prelude.role = 'prelude'; }
+        else { cells.unshift({ id: randomUUID(), role: 'prelude', source: '' }); }
         const collection: ScriptCollection = {
             profile: data.metadata?.profile ?? '', namespaces: [],
             namespaceSource: data.cells.find(cell => cell.metadata?.role === 'namespaces')?.value ?? '',
             outputLocation: data.metadata?.outputLocation ?? 'inline',
-            cells: data.cells.filter(cell => cell.metadata?.role !== 'namespaces').map((cell, index) => {
-                const resultItem = cell.outputs?.flatMap(item => item.items).find(item => item.mime === resultMime);
-                return {
-                    id: cell.metadata?.id || randomUUID(), role: index === 0 ? 'prelude' : 'script', source: cell.value,
-                    ...(resultItem ? { result: JSON.parse(decode(resultItem.data)), inputHash: cell.metadata?.inputHash } : {}),
-                } as CollectionCell;
-            }),
+            cells,
         };
-        if (!collection.cells.length) {
-            collection.cells.push({ id: randomUUID(), role: 'prelude', source: '' });
-        }
         return encode(writeCollection(collection));
     }
 }
@@ -80,23 +98,35 @@ export function collectionOptions(profile?: ResolvedProfile, namespaces: string[
     };
 }
 
+/** The parts of a profile that decide which runner process can serve it. */
+function runnerIdentity(profile?: ResolvedProfile): string {
+    return JSON.stringify(profile ? [profile.assemblies, profile.packages, profile.targetFramework, profile.efCoreVersion, profile.provider] : null);
+}
+
+interface CollectionRunner {
+    client: RunnerClient;
+    identity: string;
+}
+
 export class CollectionNotebook implements vscode.Disposable {
     private readonly controller: vscode.NotebookController;
     private readonly subscriptions: vscode.Disposable[] = [];
-    private queue: Promise<void> = Promise.resolve();
+    private readonly queues = new Map<string, Promise<void>>();
     private readonly running = new Set<string>();
     private readonly normalizing = new Set<string>();
+    private readonly runners = new Map<string, CollectionRunner>();
+    private readonly starting = new Map<string, Promise<CollectionRunner>>();
     private readonly statusChanged = new vscode.EventEmitter<void>();
 
     constructor(
         private readonly context: vscode.ExtensionContext,
         private readonly profiles: ProfileManager,
-        private readonly getClient: GetClient,
+        private readonly createClient: GetClient,
     ) {
         this.controller = vscode.notebooks.createNotebookController('linqRunner.collection.kernel', collectionType, 'Another LINQ Tool');
         this.controller.supportedLanguages = ['linq-csx'];
         this.controller.executeHandler = (cells) => {
-            for (const cell of cells.filter(item => cells.length === 1 || item.metadata.role === 'script')) { void this.enqueue(cell, false); }
+            for (const cell of cells.filter(item => isCode(item) && (cells.length === 1 || item.metadata.role === 'script'))) { void this.enqueue(cell, false); }
         };
         this.subscriptions.push(this.controller,
             this.statusChanged,
@@ -106,6 +136,7 @@ export class CollectionNotebook implements vscode.Disposable {
             vscode.workspace.onDidOpenNotebookDocument(notebook => {
                 if (notebook.notebookType === collectionType) { this.controller.updateNotebookAffinity(notebook, vscode.NotebookControllerAffinity.Preferred); }
             }),
+            vscode.workspace.onDidCloseNotebookDocument(notebook => this.release(notebook)),
             vscode.workspace.onDidChangeNotebookDocument(event => {
                 if (event.notebook.notebookType === collectionType) {
                     this.statusChanged.fire();
@@ -128,8 +159,8 @@ export class CollectionNotebook implements vscode.Disposable {
             vscode.notebooks.registerNotebookCellStatusBarItemProvider(collectionType, {
                 onDidChangeCellStatusBarItems: this.statusChanged.event,
                 provideCellStatusBarItems: async cell => {
-                    const label = cell.metadata.role === 'namespaces' ? `Namespaces | Profile: ${cell.notebook.metadata.profile || '(Active)'}`
-                        : cell.metadata.role === 'prelude' ? 'Shared prelude' : `Script ${cell.index - 1}`;
+                    if (!isCode(cell)) { return []; }
+                    const label = cell.metadata.role === 'namespaces' ? `Namespaces | Profile: ${cell.notebook.metadata.profile || '(Active)'}` : cellLabel(cell);
                     const item = new vscode.NotebookCellStatusBarItem(label, vscode.NotebookCellStatusBarAlignment.Left);
                     item.tooltip = cell.metadata.role === 'prelude' ? 'Runs before every independent script block.' : 'Each block runs with a fresh shared prelude and database context.';
                     if (cell.outputs.length && cell.metadata.inputHash) {
@@ -146,7 +177,49 @@ export class CollectionNotebook implements vscode.Disposable {
         );
     }
 
-    dispose(): void { this.subscriptions.forEach(item => item.dispose()); }
+    dispose(): void {
+        this.starting.clear();
+        for (const runner of this.runners.values()) { runner.client.dispose(); }
+        this.runners.clear();
+        this.subscriptions.forEach(item => item.dispose());
+    }
+
+    /**
+     * The runner process dedicated to this collection. Each open collection owns one, so running
+     * `.linq` scripts or completing code elsewhere with another profile never restarts it mid-execution.
+     * The process is replaced only when the profile's dependency set changes.
+     */
+    async client(notebook: vscode.NotebookDocument, profile?: ResolvedProfile): Promise<RunnerClient> {
+        const key = notebook.uri.toString();
+        const identity = runnerIdentity(profile);
+        const existing = this.runners.get(key);
+        if (existing?.identity === identity) { return existing.client; }
+        const pending = this.starting.get(key);
+        if (pending) {
+            const runner = await pending;
+            if (runner.identity === identity) { return runner.client; }
+        }
+        const creation = this.createClient(profile).then(client => {
+            if (this.starting.get(key) !== creation || notebook.isClosed) {
+                client.dispose();
+                throw new Error('Collection runner initialization was cancelled.');
+            }
+            this.runners.get(key)?.client.dispose();
+            const runner = { client, identity };
+            this.runners.set(key, runner);
+            return runner;
+        });
+        this.starting.set(key, creation);
+        try { return (await creation).client; }
+        finally { if (this.starting.get(key) === creation) { this.starting.delete(key); } }
+    }
+
+    private release(notebook: vscode.NotebookDocument): void {
+        const key = notebook.uri.toString();
+        this.runners.get(key)?.client.dispose();
+        this.runners.delete(key);
+        this.starting.delete(key);
+    }
 
     private async normalize(notebook: vscode.NotebookDocument): Promise<void> {
         const key = notebook.uri.toString();
@@ -154,7 +227,7 @@ export class CollectionNotebook implements vscode.Disposable {
         this.normalizing.add(key);
         try {
             const cells = notebook.getCells();
-            const namespaceCell = cells.find(cell => cell.metadata.role === 'namespaces');
+            const namespaceCell = cells.find(cell => cell.metadata.role === 'namespaces' && isCode(cell));
             if (!namespaceCell || namespaceCell.index !== 0) {
                 const data = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, namespaceCell?.document.getText() ?? '@namespace System.Text', 'linq-csx');
                 data.metadata = { id: 'collection-namespaces', role: 'namespaces' };
@@ -165,7 +238,7 @@ export class CollectionNotebook implements vscode.Disposable {
                 ]);
                 await vscode.workspace.applyEdit(edit);
             }
-            const prelude = notebook.getCells().find(cell => cell.metadata.role === 'prelude');
+            const prelude = notebook.getCells().find(cell => cell.metadata.role === 'prelude' && isCode(cell));
             if (!prelude || prelude.index !== 1) {
                 const data = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, prelude?.document.getText() ?? '', 'linq-csx');
                 data.metadata = { ...prelude?.metadata, id: prelude?.metadata.id || randomUUID(), role: 'prelude' };
@@ -180,7 +253,7 @@ export class CollectionNotebook implements vscode.Disposable {
             const ids = new Set<string>();
             const edits: vscode.NotebookEdit[] = [];
             for (const cell of notebook.getCells()) {
-                const role = cell.index === 0 ? 'namespaces' : cell.index === 1 ? 'prelude' : 'script';
+                const role = cell.index === 0 ? 'namespaces' : cell.index === 1 ? 'prelude' : isCode(cell) ? 'script' : 'markdown';
                 let id = cell.metadata.id;
                 if (!id || ids.has(id)) { id = randomUUID(); }
                 ids.add(id);
@@ -204,27 +277,31 @@ export class CollectionNotebook implements vscode.Disposable {
     private cell(candidate?: vscode.NotebookCell): vscode.NotebookCell | undefined {
         if (candidate?.notebook?.notebookType === collectionType) { return candidate; }
         const editor = vscode.window.activeNotebookEditor;
-        return this.active()?.cellAt(editor?.selection.start ?? 0);
+        const notebook = this.active();
+        const index = editor?.selection.start ?? 0;
+        return notebook && index < notebook.cellCount ? notebook.cellAt(index) : undefined;
     }
 
     private async run(candidate: vscode.NotebookCell | undefined, debug: boolean): Promise<void> {
         const cell = this.cell(candidate);
-        if (cell) { await this.enqueue(cell, debug); }
+        if (cell && isCode(cell)) { await this.enqueue(cell, debug); }
     }
 
     private enqueue(cell: vscode.NotebookCell, debug: boolean): Promise<void> {
         const key = cell.document.uri.toString();
         if (this.running.has(key)) { return Promise.resolve(); }
         this.running.add(key);
-        const pending = this.queue.then(() => this.execute(cell, debug));
-        this.queue = pending.catch(error => {
+        const notebookKey = cell.notebook.uri.toString();
+        const pending = (this.queues.get(notebookKey) ?? Promise.resolve()).then(() => this.execute(cell, debug));
+        const queued = pending.catch(error => {
             void vscode.window.showErrorMessage(`Collection execution failed: ${error instanceof Error ? error.message : String(error)}`);
         }).finally(() => this.running.delete(key));
-        return this.queue;
+        this.queues.set(notebookKey, queued);
+        return queued;
     }
 
     private async execute(cell: vscode.NotebookCell, debug: boolean): Promise<void> {
-        if (cell.notebook.isClosed || cell.index < 0) { return; }
+        if (cell.notebook.isClosed || cell.index < 0 || !isCode(cell)) { return; }
         await vscode.commands.executeCommand('notebook.selectKernel', {
             notebookEditor: cell.notebook.uri,
             id: this.controller.id,
@@ -241,7 +318,7 @@ export class CollectionNotebook implements vscode.Disposable {
             if (selected && profile?.name !== selected) { throw new Error(`Collection profile "${selected}" was not found.`); }
             if (profile?.missing.length) { throw new Error(`Missing profile assemblies: ${profile.missing.join(', ')}`); }
             const { prelude, source, hash } = this.input(cell, profile);
-            const client = await this.getClient(profile);
+            const client = await this.client(notebook, profile);
             const options = collectionOptions(profile, notebook.metadata.namespaces);
             let debugSource: { sourcePath: string; sourceOffset: number; sourceChecksum: string } | undefined;
             if (debug) {
@@ -260,7 +337,7 @@ export class CollectionNotebook implements vscode.Disposable {
             if (cell.index >= 0 && !notebook.isClosed) {
                 await this.metadata(notebook, vscode.NotebookEdit.updateCellMetadata(cell.index, { ...cell.metadata, id: cell.metadata.id || randomUUID(), inputHash: hash }));
                 await execution.replaceOutput([output(result, notebook.metadata.outputLocation ?? 'inline')]);
-                if (notebook.metadata.outputLocation === 'panel') { ResultPanel.show(result, `Script ${cell.index}`); }
+                if (notebook.metadata.outputLocation === 'panel') { ResultPanel.show(result, cellLabel(cell)); }
             }
             success = result.status === 'success';
         } catch (error) {
@@ -320,7 +397,7 @@ export class CollectionNotebook implements vscode.Disposable {
         if (!selected) { return; }
         await this.metadata(notebook, vscode.NotebookEdit.updateNotebookMetadata({ ...notebook.metadata, outputLocation: selected.value }));
         for (const cell of notebook.getCells()) {
-            if (this.running.has(cell.document.uri.toString())) { continue; }
+            if (!isCode(cell) || this.running.has(cell.document.uri.toString())) { continue; }
             const item = cell.outputs.flatMap(value => value.items).find(value => value.mime === resultMime);
             if (item) {
                 const execution = this.controller.createNotebookCellExecution(cell);
@@ -335,7 +412,7 @@ export class CollectionNotebook implements vscode.Disposable {
         const notebook = this.active() ?? candidate?.notebook;
         if (!notebook) { return; }
         for (const cell of all ? notebook.getCells() : [this.cell(candidate)].filter((value): value is vscode.NotebookCell => Boolean(value))) {
-            if (this.running.has(cell.document.uri.toString())) { continue; }
+            if (!isCode(cell) || this.running.has(cell.document.uri.toString())) { continue; }
             const execution = this.controller.createNotebookCellExecution(cell);
             execution.start();
             await execution.clearOutput();

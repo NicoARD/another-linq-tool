@@ -53,6 +53,19 @@ test('missing prelude, duplicate ids, invalid outputs and DTDs are rejected', ()
     ]) { assert.throws(() => parseCollection(xml)); }
 });
 
+test('markdown cells round trip anywhere, never carry results, and cannot replace the prelude', () => {
+    const { createCollection, parseCollection, writeCollection } = require('../out/collectionModel');
+    const collection = createCollection();
+    collection.cells.unshift({ id: 'title', role: 'markdown', source: '# Title <& ]]>\r\n\nNotes' });
+    collection.cells.push({ id: 'notes', role: 'markdown', source: '## Notes' });
+    assert.deepEqual(parseCollection(writeCollection(collection)), collection);
+    assert.equal(parseCollection(writeCollection(collection)).cells.filter(cell => cell.role === 'markdown').length, 2);
+    const ignored = parseCollection('<Collection version="1"><Cell id="p" role="prelude"/><Cell id="m" role="markdown"><Source>x</Source><Output>{}</Output></Cell></Collection>');
+    assert.equal(ignored.cells[1].result, undefined);
+    assert.throws(() => parseCollection('<Collection version="1"><Cell id="m" role="markdown"><Source>only notes</Source></Cell></Collection>'));
+    assert.throws(() => parseCollection('<Collection version="1"><Cell id="m" role="markdown"/><Cell id="s" role="script"/><Cell id="p" role="prelude"/></Collection>'));
+});
+
 test('editable namespace directive block round trips independently from legacy imports', () => {
     const { createCollection, parseCollection, writeCollection } = require('../out/collectionModel');
     const collection = createCollection();
