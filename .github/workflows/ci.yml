@@ -1,0 +1,116 @@
+name: CI
+
+# Every pull request and every push to the default branch runs the tests and builds the VSIX.
+# A push to the default branch whose extension version has no matching git tag also publishes
+# a GitHub release for that version, so bumping "version" in extension/package.json is the
+# only step needed to ship.
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test and package
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: extension
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:stateful
+      - run: npm run release:check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: another-linq-tool-vsix
+          path: extension/*.vsix
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: test
+    # Releases stay off until the RELEASES_ENABLED repository variable is set to "true"
+    # (Settings > Secrets and variables > Actions > Variables).
+    if: vars.RELEASES_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether this version is already released
+        id: check
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "Tag $VERSION already exists; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version $VERSION has no tag; releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract release notes from the changelog
+        if: steps.check.outputs.release == 'true'
+        run: |
+          awk -v version="$VERSION" '
+            $0 == "## " version { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' extension/CHANGELOG.md | sed -e '/./,$!d' > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error file=extension/CHANGELOG.md::No '## $VERSION' section found. Add release notes before bumping the version."
+            exit 1
+          fi
+          cat release-notes.md
+
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.release == 'true'
+        with:
+          name: another-linq-tool-vsix
+          path: dist
+
+      - name: Create GitHub release
+        if: steps.check.outputs.release == 'true'
+        run: |
+          gh release create "$VERSION" dist/*.vsix \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --notes-file release-notes.md
+
+      # Optional: add a VSCE_PAT repository secret to also publish to the VS Code Marketplace.
+      - name: Publish to the VS Code Marketplace
+        if: steps.check.outputs.release == 'true' && env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/*.vsix
