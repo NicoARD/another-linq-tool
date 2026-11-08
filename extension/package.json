@@ -3,7 +3,7 @@
   "displayName": "Another LINQ Tool",
   "description": "Run C# scripts as interactive LINQ query windows.",
   "icon": "./icon.png",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "publisher": "N-Tsoulos",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -228,8 +228,8 @@
       {
         "name": "another-linq-tool_getProfiles",
         "displayName": "Another LINQ Tool Profiles",
-        "modelDescription": "Returns the Another LINQ Tool `.linq`/`.csx` file format guide plus the live list of configured execution profiles (name, imports, database provider/connection presence, NuGet packages) and the active profile. Use when authoring, editing, or explaining `.linq`/`.csx` scripts for this extension.",
-        "userDescription": "Provides Copilot with the .linq/.csx format and available Another LINQ Tool profiles.",
+        "modelDescription": "Returns the Another LINQ Tool authoring guide for single scripts (`.linq`/`.csx`), script collections (`.linqc`/`.csxc`), and stateful notebooks (`.linqnb`/`.csxnb`), plus the live list of configured execution profiles (name, imports, DbContext type, database provider/connection presence, NuGet packages) and the active profile. Call this first whenever the user wants to query their database, test LINQ/EF Core queries, explore their code from C#, or author, edit, or explain any of these files.",
+        "userDescription": "Provides Copilot with the script, collection, and notebook formats and your Another LINQ Tool profiles.",
         "toolReferenceName": "linqProfiles",
         "canBeReferencedInPrompt": true,
         "icon": "$(database)",
@@ -241,6 +241,57 @@
         "inputSchema": {
           "type": "object",
           "properties": {}
+        }
+      },
+      {
+        "name": "another-linq-tool_runScript",
+        "displayName": "Run Another LINQ Tool Script",
+        "modelDescription": "Executes C# script source (the body of a `.linq` file, optionally starting with `@profile`/`@namespace`/`@kind` directives) with an Another LINQ Tool profile and returns the status, compile diagnostics, runtime errors, the final expression value, Dump() output, console output, and the SQL EF Core sent. `Db` is the profile's DbContext when it has one. Use it to verify a query compiles and returns what you expect before putting it in a file or suggesting it, or to answer questions about the user's data. Pass `profile` to override the active profile; get valid names from another-linq-tool_getProfiles. Prefer read-only queries; never modify data unless the user explicitly asked.",
+        "userDescription": "Lets Copilot run a C# script with your profile and read the results.",
+        "toolReferenceName": "linqRun",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(play)",
+        "tags": ["linq", "csharp", "csx", "efcore"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "source": { "type": "string", "description": "C# script source in `.linq` format. A final expression without a trailing semicolon is returned as the result." },
+            "profile": { "type": "string", "description": "Optional profile name. Defaults to an @profile directive in the source, then the active profile." }
+          },
+          "required": ["source"]
+        }
+      },
+      {
+        "name": "another-linq-tool_createFile",
+        "displayName": "Create Another LINQ Tool File",
+        "modelDescription": "Creates and opens a valid Another LINQ Tool file in the workspace from plain cells, so you never hand-write the XML formats. kind=collection makes a `.linqc` of independent queries sharing namespaces and a prelude (best for a set of reusable debugging/report queries); kind=notebook makes a `.linqnb` whose cells run in order and share variables (best for step-by-step exploration); kind=script makes a single `.linq`. Never overwrites an existing file. Verify queries with another-linq-tool_runScript first when practical.",
+        "userDescription": "Lets Copilot create script collections, notebooks, and scripts.",
+        "toolReferenceName": "linqCreate",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(new-file)",
+        "tags": ["linq", "csharp", "csx", "notebook"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "enum": ["collection", "notebook", "script"], "description": "Which file type to create." },
+            "path": { "type": "string", "description": "Optional workspace-relative path, e.g. 'queries/orders-debug.linqc'. Defaults to a collision-safe name in the workspace root." },
+            "profile": { "type": "string", "description": "Optional profile name to store in the file." },
+            "namespaces": { "type": "array", "items": { "type": "string" }, "description": "Optional namespaces to import, e.g. ['MyApp.Domain']." },
+            "prelude": { "type": "string", "description": "Optional shared setup code. Collections rerun it before every query; notebooks run it once as the first code cell." },
+            "cells": {
+              "type": "array",
+              "description": "Queries/cells in order. Markdown cells are notes; scripts ignore them.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["code", "markdown"], "description": "Defaults to code." },
+                  "source": { "type": "string" }
+                },
+                "required": ["source"]
+              }
+            }
+          },
+          "required": ["kind", "cells"]
         }
       }
     ],

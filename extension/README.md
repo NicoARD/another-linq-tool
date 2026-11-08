@@ -264,6 +264,14 @@ overdueInvoices.Dump();
 
 `Db` is your configured EF Core context. `Dump()` displays any value, anywhere — call it as many times as you like.
 
+## Copilot
+
+Ask GitHub Copilot Chat in agent mode for things like *"make me a collection of queries for debugging late orders"* or *"how many customers signed up last week?"*. The extension gives Copilot three tools:
+
+- `#linqProfiles`: the script, collection, and notebook formats plus your profiles (never connection strings).
+- `#linqRun`: runs a C# script with your profile and reads the results and SQL. VS Code asks before every run.
+- `#linqCreate`: creates and opens a `.linqc` collection, `.linqnb` notebook, or `.linq` script from Copilot's queries.
+
 ---
 
 ## Just write C# and run it

@@ -2,6 +2,12 @@
 
 All notable changes to Another LINQ Tool are documented in this file.
 
+## 1.6.0
+
+- Teach GitHub Copilot the `.linqc`/`.csxc` collection and `.linqnb`/`.csxnb` notebook formats, including complete examples and when to suggest each file type.
+- Add a **Run Another LINQ Tool Script** Copilot tool (`#linqRun`) that runs C# with a profile, after your confirmation, and returns the value, `Dump()` output, console output, diagnostics, and generated SQL, so Copilot can check its queries against your code and data.
+- Add a **Create Another LINQ Tool File** Copilot tool (`#linqCreate`) that builds and opens a valid collection, notebook, or script from plain queries. It never overwrites existing files.
+
 ## 1.5.2
 
 - Give each open `.linqc` collection its own runner process, so running or completing `.linq` scripts with a different profile no longer kills a block mid-execution or forces a cold restart on every profile switch.

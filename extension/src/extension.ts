@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import { createHash } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { RunnerClient } from './runnerClient';
+import { ExecuteResult, RunnerClient } from './runnerClient';
 import { ResultPanel } from './resultPanel';
 import { ProfileManager } from './profiles';
 import { ConfigPanel } from './configPanel';
@@ -35,7 +35,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(statusBar);
     updateStatusBar();
 
-    registerLanguageModelTools(context, profiles);
+    registerLanguageModelTools(context, profiles, (source, profileName, token) =>
+        executeScript(context, source, token, profileName));
     collections = new CollectionNotebook(context, profiles, profile => getClient(
         context, profile?.assemblies ?? [], profile?.packages ?? [], profile?.targetFramework,
         profile?.efCoreVersion, profile?.provider, true,
@@ -440,57 +441,13 @@ async function runCurrentFile(context: vscode.ExtensionContext): Promise<void> {
         return;
     }
 
-    const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
     const title = path.basename(editor.document.fileName);
-
-    const { profileName, body } = parseProfileDirective(editor.document.getText());
-    const profile = await profiles.resolveActive(profileName);
-    if (profileName && profile?.name !== profileName) {
-        vscode.window.showWarningMessage(
-            `Another LINQ Tool: profile "${profileName}" from the @profile directive was not found. Using "${profile?.name ?? 'no profile'}".`,
-        );
-    }
-    const source = [profile?.prelude, body]
-        .filter((part): part is string => Boolean(part?.trim()))
-        .join('\n\n');
-    if (profile?.missing.length) {
-        output.appendLine(
-            `Profile "${profile.name}": ${profile.missing.length} configured assembly path(s) not found:\n  ${profile.missing.join('\n  ')}`,
-        );
-        vscode.window.showWarningMessage(
-            `Another LINQ Tool: profile "${profile.name}" has ${profile.missing.length} missing assembly path(s). Build the referenced project(s). See the Another LINQ Tool output for details.`,
-        );
-    }
 
     await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Running script…', cancellable: true },
         async (_progress, cancellationToken) => {
             try {
-                const runnerClient = await getClient(
-                    context,
-                    profile?.assemblies ?? [],
-                    profile?.packages ?? [],
-                    profile?.targetFramework,
-                    profile?.efCoreVersion,
-                    profile?.provider,
-                );
-                const result = await runnerClient.execute(
-                    source,
-                    rowLimit,
-                    profile?.assemblies ?? [],
-                    profile?.imports ?? [],
-                    profile?.packages ?? [],
-                    {
-                        context: profile?.context,
-                        provider: profile?.provider,
-                        connectionString: profile?.connectionString,
-                        contextFactoryType: profile?.contextFactoryType,
-                        contextFactoryMethod: profile?.contextFactoryMethod,
-                        efCoreVersion: profile?.efCoreVersion,
-                        bypassQueryFilters: profile?.bypassQueryFilters,
-                    },
-                    cancellationToken,
-                );
+                const { result } = await executeScript(context, editor.document.getText(), cancellationToken);
                 ResultPanel.show(result, title);
             } catch (err) {
                 if (cancellationToken.isCancellationRequested) {
@@ -503,6 +460,66 @@ async function runCurrentFile(context: vscode.ExtensionContext): Promise<void> {
             }
         },
     );
+}
+
+/**
+ * Runs `.linq`/`.csx` text with its `@profile` (or the active profile) on the shared runner.
+ * Used by Shift+Enter and by the Copilot run tool, so both behave identically.
+ */
+async function executeScript(
+    context: vscode.ExtensionContext,
+    text: string,
+    cancellationToken?: vscode.CancellationToken,
+    profileOverride?: string,
+): Promise<{ result: ExecuteResult; profileName?: string; warnings: string[] }> {
+    const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
+    const parsed = parseProfileDirective(text);
+    const profileName = profileOverride?.trim() || parsed.profileName;
+    const profile = await profiles.resolveActive(profileName);
+    const warnings: string[] = [];
+    if (profileName && profile?.name !== profileName) {
+        const warning = `Profile "${profileName}" was not found. Using "${profile?.name ?? 'no profile'}".`;
+        warnings.push(warning);
+        vscode.window.showWarningMessage(`Another LINQ Tool: ${warning}`);
+    }
+    const source = [profile?.prelude, parsed.body]
+        .filter((part): part is string => Boolean(part?.trim()))
+        .join('\n\n');
+    if (profile?.missing.length) {
+        const warning = `Profile "${profile.name}" has ${profile.missing.length} missing assembly path(s). Build the referenced project(s).`;
+        warnings.push(warning);
+        output.appendLine(
+            `Profile "${profile.name}": ${profile.missing.length} configured assembly path(s) not found:\n  ${profile.missing.join('\n  ')}`,
+        );
+        vscode.window.showWarningMessage(`Another LINQ Tool: ${warning} See the Another LINQ Tool output for details.`);
+    }
+
+    const runnerClient = await getClient(
+        context,
+        profile?.assemblies ?? [],
+        profile?.packages ?? [],
+        profile?.targetFramework,
+        profile?.efCoreVersion,
+        profile?.provider,
+    );
+    const result = await runnerClient.execute(
+        source,
+        rowLimit,
+        profile?.assemblies ?? [],
+        profile?.imports ?? [],
+        profile?.packages ?? [],
+        {
+            context: profile?.context,
+            provider: profile?.provider,
+            connectionString: profile?.connectionString,
+            contextFactoryType: profile?.contextFactoryType,
+            contextFactoryMethod: profile?.contextFactoryMethod,
+            efCoreVersion: profile?.efCoreVersion,
+            bypassQueryFilters: profile?.bypassQueryFilters,
+        },
+        cancellationToken,
+    );
+    return { result, profileName: profile?.name, warnings };
 }
 
 async function debugCurrentFile(context: vscode.ExtensionContext): Promise<void> {
