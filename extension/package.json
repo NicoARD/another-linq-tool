@@ -3,7 +3,7 @@
   "displayName": "Another LINQ Tool",
   "description": "Run C# scripts as interactive LINQ query windows.",
   "icon": "./icon.png",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "publisher": "N-Tsoulos",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -55,7 +55,12 @@
     "languages": [
       {
         "id": "xml",
-        "extensions": [".linqc", ".csxc", ".linqnb", ".csxnb"]
+        "extensions": [
+          ".linqc",
+          ".csxc",
+          ".linqnb",
+          ".csxnb"
+        ]
       },
       {
         "id": "linq-csx",
@@ -87,8 +92,16 @@
       }
     ],
     "keybindings": [
-      { "command": "linqRunner.notebook.run", "key": "shift+enter", "when": "notebookEditorFocused && notebookType == linqRunner.notebook" },
-      { "command": "linqRunner.notebook.debug", "key": "f5", "when": "notebookEditorFocused && notebookType == linqRunner.notebook && !inDebugMode" },
+      {
+        "command": "linqRunner.notebook.run",
+        "key": "shift+enter",
+        "when": "notebookEditorFocused && notebookType == linqRunner.notebook"
+      },
+      {
+        "command": "linqRunner.notebook.debug",
+        "key": "f5",
+        "when": "notebookEditorFocused && notebookType == linqRunner.notebook && !inDebugMode"
+      },
       {
         "command": "linqRunner.collection.run",
         "key": "shift+enter",
@@ -116,19 +129,72 @@
       }
     ],
     "commands": [
-      { "command": "linqRunner.newNotebook", "title": ".linqnb - Stateful C# Notebook", "category": "Stateful C# notebook with code and Markdown cells", "icon": "$(new-file)" },
-      { "command": "linqRunner.notebook.run", "title": "Run Cell", "icon": "$(play)" },
-      { "command": "linqRunner.notebook.debug", "title": "Debug Cell", "icon": "$(debug-alt)" },
-      { "command": "linqRunner.notebook.collapse", "title": "Collapse Cell", "icon": "$(chevron-up)" },
-      { "command": "linqRunner.notebook.expand", "title": "Expand Cell", "icon": "$(chevron-down)" },
-      { "command": "linqRunner.notebook.runAll", "title": "Run All Cells", "icon": "$(run-all)" },
-      { "command": "linqRunner.notebook.restart", "title": "Restart Kernel", "icon": "$(debug-restart)" },
-      { "command": "linqRunner.notebook.restartAndRunAll", "title": "Restart and Run All", "icon": "$(refresh)" },
-      { "command": "linqRunner.notebook.profile", "title": "Notebook Profile", "icon": "$(account)" },
-      { "command": "linqRunner.notebook.clear", "title": "Clear Cell Results", "icon": "$(clear-all)" },
-      { "command": "linqRunner.notebook.clearAll", "title": "Clear All Notebook Results", "icon": "$(clear-all)" },
-      { "command": "linqRunner.notebook.xml", "title": "XML", "icon": "$(code)" },
-      { "command": "linqRunner.notebook.ui", "title": "Notebook UI", "icon": "$(notebook)" },
+      {
+        "command": "linqRunner.newNotebook",
+        "title": ".linqnb - Stateful C# Notebook",
+        "category": "Stateful C# notebook with code and Markdown cells",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "linqRunner.notebook.run",
+        "title": "Run Cell",
+        "icon": "$(play)"
+      },
+      {
+        "command": "linqRunner.notebook.debug",
+        "title": "Debug Cell",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "linqRunner.notebook.collapse",
+        "title": "Collapse Cell",
+        "icon": "$(chevron-up)"
+      },
+      {
+        "command": "linqRunner.notebook.expand",
+        "title": "Expand Cell",
+        "icon": "$(chevron-down)"
+      },
+      {
+        "command": "linqRunner.notebook.runAll",
+        "title": "Run All Cells",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "linqRunner.notebook.restart",
+        "title": "Restart Kernel",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "linqRunner.notebook.restartAndRunAll",
+        "title": "Restart and Run All",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "linqRunner.notebook.profile",
+        "title": "Notebook Profile",
+        "icon": "$(account)"
+      },
+      {
+        "command": "linqRunner.notebook.clear",
+        "title": "Clear Cell Results",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "linqRunner.notebook.clearAll",
+        "title": "Clear All Notebook Results",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "linqRunner.notebook.xml",
+        "title": "XML",
+        "icon": "$(code)"
+      },
+      {
+        "command": "linqRunner.notebook.ui",
+        "title": "Notebook UI",
+        "icon": "$(notebook)"
+      },
       {
         "command": "linqRunner.newCollection",
         "title": ".linqc - Independent Query Collection",
@@ -251,14 +317,27 @@
         "toolReferenceName": "linqRun",
         "canBeReferencedInPrompt": true,
         "icon": "$(play)",
-        "tags": ["linq", "csharp", "csx", "efcore"],
+        "tags": [
+          "linq",
+          "csharp",
+          "csx",
+          "efcore"
+        ],
         "inputSchema": {
           "type": "object",
           "properties": {
-            "source": { "type": "string", "description": "C# script source in `.linq` format. A final expression without a trailing semicolon is returned as the result." },
-            "profile": { "type": "string", "description": "Optional profile name. Defaults to an @profile directive in the source, then the active profile." }
+            "source": {
+              "type": "string",
+              "description": "C# script source in `.linq` format. A final expression without a trailing semicolon is returned as the result."
+            },
+            "profile": {
+              "type": "string",
+              "description": "Optional profile name. Defaults to an @profile directive in the source, then the active profile."
+            }
           },
-          "required": ["source"]
+          "required": [
+            "source"
+          ]
         }
       },
       {
@@ -269,34 +348,87 @@
         "toolReferenceName": "linqCreate",
         "canBeReferencedInPrompt": true,
         "icon": "$(new-file)",
-        "tags": ["linq", "csharp", "csx", "notebook"],
+        "tags": [
+          "linq",
+          "csharp",
+          "csx",
+          "notebook"
+        ],
         "inputSchema": {
           "type": "object",
           "properties": {
-            "kind": { "type": "string", "enum": ["collection", "notebook", "script"], "description": "Which file type to create." },
-            "path": { "type": "string", "description": "Optional workspace-relative path, e.g. 'queries/orders-debug.linqc'. Defaults to a collision-safe name in the workspace root." },
-            "profile": { "type": "string", "description": "Optional profile name to store in the file." },
-            "namespaces": { "type": "array", "items": { "type": "string" }, "description": "Optional namespaces to import, e.g. ['MyApp.Domain']." },
-            "prelude": { "type": "string", "description": "Optional shared setup code. Collections rerun it before every query; notebooks run it once as the first code cell." },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "collection",
+                "notebook",
+                "script"
+              ],
+              "description": "Which file type to create."
+            },
+            "path": {
+              "type": "string",
+              "description": "Optional workspace-relative path, e.g. 'queries/orders-debug.linqc'. Defaults to a collision-safe name in the workspace root."
+            },
+            "profile": {
+              "type": "string",
+              "description": "Optional profile name to store in the file."
+            },
+            "namespaces": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Optional namespaces to import, e.g. ['MyApp.Domain']."
+            },
+            "prelude": {
+              "type": "string",
+              "description": "Optional shared setup code. Collections rerun it before every query; notebooks run it once as the first code cell."
+            },
             "cells": {
               "type": "array",
               "description": "Queries/cells in order. Markdown cells are notes; scripts ignore them.",
               "items": {
                 "type": "object",
                 "properties": {
-                  "type": { "type": "string", "enum": ["code", "markdown"], "description": "Defaults to code." },
-                  "source": { "type": "string" }
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "code",
+                      "markdown"
+                    ],
+                    "description": "Defaults to code."
+                  },
+                  "source": {
+                    "type": "string"
+                  }
                 },
-                "required": ["source"]
+                "required": [
+                  "source"
+                ]
               }
             }
           },
-          "required": ["kind", "cells"]
+          "required": [
+            "kind",
+            "cells"
+          ]
         }
       }
     ],
     "notebooks": [
-      { "type": "linqRunner.notebook", "displayName": "Another LINQ Tool Stateful Notebook", "selector": [{ "filenamePattern": "*.linqnb" }, { "filenamePattern": "*.csxnb" }] },
+      {
+        "type": "linqRunner.notebook",
+        "displayName": "Another LINQ Tool Stateful Notebook",
+        "selector": [
+          {
+            "filenamePattern": "*.linqnb"
+          },
+          {
+            "filenamePattern": "*.csxnb"
+          }
+        ]
+      },
       {
         "type": "linqRunner.collection",
         "displayName": "Another LINQ Tool Collection",
@@ -312,12 +444,36 @@
     ],
     "menus": {
       "notebook/toolbar": [
-        { "command": "linqRunner.notebook.profile", "when": "notebookType == linqRunner.notebook", "group": "navigation@1" },
-        { "command": "linqRunner.notebook.runAll", "when": "notebookType == linqRunner.notebook", "group": "navigation@2" },
-        { "command": "linqRunner.notebook.restart", "when": "notebookType == linqRunner.notebook", "group": "navigation@3" },
-        { "command": "linqRunner.notebook.restartAndRunAll", "when": "notebookType == linqRunner.notebook", "group": "navigation@4" },
-        { "command": "linqRunner.notebook.clearAll", "when": "notebookType == linqRunner.notebook", "group": "navigation@5" },
-        { "command": "linqRunner.notebook.xml", "when": "notebookType == linqRunner.notebook", "group": "navigation@6" },
+        {
+          "command": "linqRunner.notebook.profile",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@1"
+        },
+        {
+          "command": "linqRunner.notebook.runAll",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@2"
+        },
+        {
+          "command": "linqRunner.notebook.restart",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@3"
+        },
+        {
+          "command": "linqRunner.notebook.restartAndRunAll",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@4"
+        },
+        {
+          "command": "linqRunner.notebook.clearAll",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@5"
+        },
+        {
+          "command": "linqRunner.notebook.xml",
+          "when": "notebookType == linqRunner.notebook",
+          "group": "navigation@6"
+        },
         {
           "command": "linqRunner.collection.profile",
           "when": "notebookType == linqRunner.collection",
@@ -345,11 +501,31 @@
         }
       ],
       "notebook/cell/title": [
-        { "command": "linqRunner.notebook.collapse", "when": "notebookType == linqRunner.notebook && !notebookCellInputIsCollapsed", "group": "inline@4" },
-        { "command": "linqRunner.notebook.expand", "when": "notebookType == linqRunner.notebook && notebookCellInputIsCollapsed", "group": "inline@4" },
-        { "command": "linqRunner.notebook.run", "when": "notebookType == linqRunner.notebook && notebookCellType == code", "group": "inline@1" },
-        { "command": "linqRunner.notebook.debug", "when": "notebookType == linqRunner.notebook && notebookCellType == code", "group": "inline@2" },
-        { "command": "linqRunner.notebook.clear", "when": "notebookType == linqRunner.notebook && notebookCellType == code", "group": "inline@3" },
+        {
+          "command": "linqRunner.notebook.collapse",
+          "when": "notebookType == linqRunner.notebook && !notebookCellInputIsCollapsed",
+          "group": "inline@4"
+        },
+        {
+          "command": "linqRunner.notebook.expand",
+          "when": "notebookType == linqRunner.notebook && notebookCellInputIsCollapsed",
+          "group": "inline@4"
+        },
+        {
+          "command": "linqRunner.notebook.run",
+          "when": "notebookType == linqRunner.notebook && notebookCellType == code",
+          "group": "inline@1"
+        },
+        {
+          "command": "linqRunner.notebook.debug",
+          "when": "notebookType == linqRunner.notebook && notebookCellType == code",
+          "group": "inline@2"
+        },
+        {
+          "command": "linqRunner.notebook.clear",
+          "when": "notebookType == linqRunner.notebook && notebookCellType == code",
+          "group": "inline@3"
+        },
         {
           "command": "linqRunner.collection.collapse",
           "when": "notebookType == linqRunner.collection && !notebookCellInputIsCollapsed",
@@ -377,7 +553,11 @@
         }
       ],
       "editor/title": [
-        { "command": "linqRunner.notebook.ui", "when": "resourceExtname == .linqnb || resourceExtname == .csxnb", "group": "navigation" },
+        {
+          "command": "linqRunner.notebook.ui",
+          "when": "resourceExtname == .linqnb || resourceExtname == .csxnb",
+          "group": "navigation"
+        },
         {
           "command": "linqRunner.collection.ui",
           "when": "resourceExtname == .linqc || resourceExtname == .csxc",
@@ -400,7 +580,10 @@
         }
       ],
       "explorer/context": [
-        { "command": "linqRunner.newNotebook", "group": "navigation@92" },
+        {
+          "command": "linqRunner.newNotebook",
+          "group": "navigation@92"
+        },
         {
           "command": "linqRunner.newLinqFile",
           "group": "navigation@90"
@@ -411,7 +594,9 @@
         }
       ],
       "file/newFile": [
-        { "command": "linqRunner.newNotebook" },
+        {
+          "command": "linqRunner.newNotebook"
+        },
         {
           "command": "linqRunner.newCollection"
         },

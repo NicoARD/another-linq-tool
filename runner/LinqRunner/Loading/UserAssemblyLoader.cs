@@ -41,6 +41,11 @@ public static class UserAssemblyLoader
     private static readonly List<AssemblyDependencyResolver> DepsResolvers = [];
     private static readonly HashSet<string> DepsResolverPaths = new(StringComparer.OrdinalIgnoreCase);
 
+    // simple names registered from additional shared frameworks (not the app's own output), so the
+    // type search never loads the whole framework while looking for a user type.
+    private static readonly HashSet<string> SharedFrameworkNames = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> RegisteredFrameworkDirectories = new(StringComparer.OrdinalIgnoreCase);
+
     private static bool resolverInstalled;
 
     public sealed class Result
@@ -75,6 +80,18 @@ public static class UserAssemblyLoader
                 foreach (var dll in Directory.EnumerateFiles(directory, "*.dll"))
                 {
                     ProbeRegistry.TryAdd(Path.GetFileNameWithoutExtension(dll), dll);
+                }
+            }
+
+            // Apps on extra shared frameworks (e.g. ASP.NET Core) rely on them for assemblies such as
+            // Microsoft.Extensions.Logging.Abstractions. Since the .NET 10 SDK prunes framework-provided
+            // packages, those are no longer copied beside the app, but the runner only runs on
+            // Microsoft.NETCore.App. Register the framework's assemblies as a fallback after the app's own.
+            foreach (var directory in requestedPaths.Select(Path.GetDirectoryName).Distinct())
+            {
+                if (directory is not null)
+                {
+                    RegisterSharedFrameworks(directory);
                 }
             }
 
@@ -206,7 +223,7 @@ public static class UserAssemblyLoader
 
         foreach (var name in siblingNames)
         {
-            if (FrameworkReferences.Names.Contains(name))
+            if (FrameworkReferences.Names.Contains(name) || SharedFrameworkNames.Contains(name))
             {
                 continue;
             }
@@ -309,6 +326,121 @@ public static class UserAssemblyLoader
         };
 
         resolverInstalled = true;
+    }
+
+    /// <summary>
+    /// Reads the app's *.runtimeconfig.json files in <paramref name="appDirectory"/> and registers the
+    /// assemblies of every shared framework they reference beyond Microsoft.NETCore.App (which the runner
+    /// itself runs on), picking the installed version that matches the runner's runtime major.
+    /// </summary>
+    private static void RegisterSharedFrameworks(string appDirectory)
+    {
+        foreach (var frameworkName in ReadAdditionalFrameworks(appDirectory))
+        {
+            var frameworkDirectory = FindSharedFrameworkDirectory(frameworkName);
+            if (frameworkDirectory is null || !RegisteredFrameworkDirectories.Add(frameworkDirectory))
+            {
+                continue;
+            }
+
+            foreach (var dll in Directory.EnumerateFiles(frameworkDirectory, "*.dll"))
+            {
+                var name = Path.GetFileNameWithoutExtension(dll);
+                if (!FrameworkReferences.Names.Contains(name)
+                    && !ProbeRegistry.ContainsKey(name)
+                    && IsManagedAssembly(dll)
+                    && ProbeRegistry.TryAdd(name, dll))
+                {
+                    SharedFrameworkNames.Add(name);
+                }
+            }
+        }
+    }
+
+    private static bool IsManagedAssembly(string path)
+    {
+        try
+        {
+            AssemblyName.GetAssemblyName(path);
+            return true;
+        }
+        catch
+        {
+            // Native library shipped in the framework folder (e.g. the ASP.NET Core IIS module).
+            return false;
+        }
+    }
+
+    private static IEnumerable<string> ReadAdditionalFrameworks(string appDirectory)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(appDirectory, "*.runtimeconfig.json"))
+        {
+            try
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(
+                    File.ReadAllText(file),
+                    new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                if (!document.RootElement.TryGetProperty("runtimeOptions", out var options))
+                {
+                    continue;
+                }
+
+                var frameworks = new List<System.Text.Json.JsonElement>();
+                if (options.TryGetProperty("framework", out var single))
+                {
+                    frameworks.Add(single);
+                }
+
+                if (options.TryGetProperty("frameworks", out var many) && many.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    frameworks.AddRange(many.EnumerateArray());
+                }
+
+                foreach (var framework in frameworks)
+                {
+                    if (framework.TryGetProperty("name", out var name)
+                        && name.GetString() is { Length: > 0 } value
+                        && !value.Equals("Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase))
+                    {
+                        names.Add(value);
+                    }
+                }
+            }
+            catch
+            {
+                // Malformed or unreadable runtimeconfig; ignore it.
+            }
+        }
+
+        return names;
+    }
+
+    private static string? FindSharedFrameworkDirectory(string frameworkName)
+    {
+        // <dotnet root>/shared/Microsoft.NETCore.App/<version>/ -> <dotnet root>/shared/<frameworkName>/
+        var runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
+        var sharedRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", ".."));
+        var frameworkRoot = Path.Combine(sharedRoot, frameworkName);
+        if (!Directory.Exists(frameworkRoot))
+        {
+            return null;
+        }
+
+        var runtimeMajor = Environment.Version.Major;
+        return Directory.EnumerateDirectories(frameworkRoot)
+            .Select(path => (Path: path, Version: ParseFrameworkVersion(Path.GetFileName(path))))
+            .Where(item => item.Version is not null && item.Version.Major == runtimeMajor)
+            .OrderByDescending(item => item.Version)
+            .Select(item => item.Path)
+            .FirstOrDefault();
+    }
+
+    private static Version? ParseFrameworkVersion(string directoryName)
+    {
+        // Strip any prerelease suffix (e.g. 11.0.0-preview.7.x); previews sort below the stable release.
+        var core = directoryName.Split('-', 2)[0];
+        return Version.TryParse(core, out var version) ? version : null;
     }
 
     private static IEnumerable<string> NativeProbeDirectories()

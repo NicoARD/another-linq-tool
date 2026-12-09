@@ -42,8 +42,7 @@ public static class DbContextBuilder
                 $"DbContext type '{request.Context}' was not found in the configured assemblies.");
 
         var efCore = RequireAssembly("Microsoft.EntityFrameworkCore");
-        var builderOpenType = efCore.GetType("Microsoft.EntityFrameworkCore.DbContextOptionsBuilder`1")
-            ?? throw new InvalidOperationException("Could not locate DbContextOptionsBuilder<> in the loaded EF Core.");
+        var builderOpenType = ResolveEfType(efCore, "Microsoft.EntityFrameworkCore.DbContextOptionsBuilder`1");
         var builderType = builderOpenType.MakeGenericType(contextType);
         var builder = Activator.CreateInstance(builderType)!;
 
@@ -147,6 +146,31 @@ public static class DbContextBuilder
 
         return result
             ?? throw new InvalidOperationException($"Factory '{factoryType.Name}.{methodName}' returned null.");
+    }
+
+    /// <summary>
+    /// Resolves an EF Core type, surfacing the real load failure. <see cref="Assembly.GetType(string)"/>
+    /// returns null both when a type is missing AND when it exists but cannot load (e.g. a dependency
+    /// version conflict), which would otherwise hide the actual cause.
+    /// </summary>
+    private static Type ResolveEfType(Assembly efCore, string fullName)
+    {
+        try
+        {
+            return efCore.GetType(fullName, throwOnError: true)!;
+        }
+        catch (Exception ex)
+        {
+            var root = ex;
+            while (root.InnerException is not null)
+            {
+                root = root.InnerException;
+            }
+
+            throw new InvalidOperationException(
+                $"Could not load '{fullName}' from {efCore.GetName().Name} {efCore.GetName().Version} " +
+                $"on .NET {Environment.Version}: {root.GetType().Name}: {root.Message}", ex);
+        }
     }
 
     private static Type? FindType(string fullName, IReadOnlyList<Assembly> loadedAssemblies)

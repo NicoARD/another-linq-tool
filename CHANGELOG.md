@@ -2,6 +2,11 @@
 
 All notable changes to Another LINQ Tool are documented in this file.
 
+## 1.6.1
+
+- Fix DB scripts failing with "Could not locate DbContextOptionsBuilder<>" for .NET 10 ASP.NET Core apps. The .NET 10 SDK no longer copies framework-provided packages such as `Microsoft.Extensions.*` beside the app, so the runner now also resolves assemblies from the shared frameworks listed in the app's `runtimeconfig.json`.
+- Report the underlying load failure, with the EF Core and .NET versions, when an EF Core type cannot be loaded.
+
 ## 1.6.0
 
 - Teach GitHub Copilot the `.linqc`/`.csxc` collection and `.linqnb`/`.csxnb` notebook formats, including complete examples and when to suggest each file type.
