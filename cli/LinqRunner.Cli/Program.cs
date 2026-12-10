@@ -219,6 +219,14 @@ if (describing)
         $"{(dbRequest.IsConfigured ? "Db" : "null")}, {(servicesRequest.IsConfigured ? "Services" : "null")}));"));
 }
 
+// Under --host the application runs from its content root, as it does with `dotnet run`, so relative
+// paths in its settings (a SQLite file, a log folder) mean what they mean when the application runs.
+// Every path given to this tool has been made absolute by now.
+if (servicesRequest.Host && contentRoot is not null && Directory.Exists(contentRoot))
+{
+    Environment.CurrentDirectory = contentRoot;
+}
+
 var result = await ScriptExecutor.ExecuteAsync(
     scriptSource,
     rowLimit,
@@ -229,11 +237,6 @@ var result = await ScriptExecutor.ExecuteAsync(
     cancellation.Token,
     servicesRequest: servicesRequest,
     compileOnly: command.Has("check") && !describing);
-
-if (dbRequest.Rollback && !command.Has("check") && result.Status is "success" or "runtimeError")
-{
-    Console.Error.WriteLine("rolled back: changes made through Db were not kept.");
-}
 
 if (command.Has("check") && !describing && result.Status == "success" && formatName != "json")
 {
@@ -254,6 +257,11 @@ else
     // --describe prints prose of its own, so it is not reformatted.
     var outputFormat = describing ? OutputFormat.Text : Enum.Parse<OutputFormat>(formatName, ignoreCase: true);
     ResultRenderer.Render(result, scriptName, command.Has("sql"), command.Has("verbose"), Console.Out, Console.Error, outputFormat);
+}
+
+if (dbRequest.Rollback && !command.Has("check") && result.Status is "success" or "runtimeError")
+{
+    Console.Error.WriteLine("rolled back: changes made through Db were not kept.");
 }
 
 return result.Status switch

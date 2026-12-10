@@ -76,6 +76,11 @@ internal static class ResultRenderer
                 .Concat(result.SqlCommands ?? [])
                 .OrderBy(command => command.Order)
                 .ToList();
+            if (format == OutputFormat.Markdown && commands.Count > 0)
+            {
+                error.WriteLine("```sql");
+            }
+
             foreach (var command in commands)
             {
                 error.WriteLine($"-- SQL #{command.Order}" + (command.ElapsedMs is { } ms ? $" ({ms} ms)" : string.Empty));
@@ -84,6 +89,11 @@ internal static class ResultRenderer
                 {
                     error.WriteLine($"--   {parameter.Name} = {parameter.Value ?? "NULL"}");
                 }
+            }
+
+            if (format == OutputFormat.Markdown && commands.Count > 0)
+            {
+                error.WriteLine("```");
             }
         }
 

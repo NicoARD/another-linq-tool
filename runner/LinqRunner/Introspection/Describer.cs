@@ -113,8 +113,7 @@ public static class Describer
         text.AppendLine($"  (+{registered.Count - mine.Count} framework and library registrations)");
     }
 
-    private static bool Owns(HashSet<Assembly> owned, Type type) =>
-        owned.Contains(type.Assembly) || (type.IsGenericType && type.GetGenericArguments().Any(argument => owned.Contains(argument.Assembly)));
+    private static bool Owns(HashSet<Assembly> owned, Type type) => owned.Contains(type.Assembly);
 
     private static void DescribeTypes(StringBuilder text, string filter, IReadOnlyList<Assembly> assemblies)
     {
