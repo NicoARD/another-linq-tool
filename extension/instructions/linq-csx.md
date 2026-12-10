@@ -50,6 +50,15 @@ C# body; parsing stops at the first non-blank, non-directive line.
   this file, overriding the currently-active profile. It is consumed by the extension
   and never reaches the C# compiler. Use the `another-linq-tool_getProfiles` tool to see
   which profile names are valid.
+- Profile-building directives — **extension-only**, `.linq`/`.csx` scripts only. They let
+  a script define its own profile: `@assembly <path>`, `@package <id>[@version]`,
+  `@appsettings <path>` and `@service <Namespace.Type.Method>` are repeatable;
+  `@context <type>`, `@provider <sqlite|sqlserver>`, `@connection <connection string>`,
+  `@factory <Namespace.Type.Method>`, `@framework <net10.0|net11.0>` and `@efcore <version>`
+  take one value. Relative paths resolve from the script's folder. Without `@profile` the
+  script runs with only these settings and the active profile is ignored; with `@profile`
+  they extend that profile. Prefer `@profile` when a suitable saved profile exists, and
+  never write a real connection string into a file.
 
 ## Query kinds
 

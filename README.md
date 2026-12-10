@@ -155,6 +155,7 @@ The runner writes the serialized result to standard output. This is useful for c
 - `examples/program-directives.linq` — `@kind` and `@namespace` Program query
 - `examples/using-dll.linq` — types from an external assembly
 - `examples/db-query.linq` — EF Core profile and SQLite database
+- `examples/inline-profile.linq` — a script that defines its own profile, services, and database
 
 To use the assembly or database samples, first build the fixture:
 

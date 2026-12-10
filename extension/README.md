@@ -370,6 +370,48 @@ The `@profile` line is stripped before running. If the named profile doesn't exi
 </details>
 
 <details>
+<summary><strong>Defining a profile inside a script</strong></summary>
+
+A `.linq` or `.csx` script can describe its own profile with directives at the top, so it runs the same for anyone who opens it, with no saved profile needed:
+
+```csharp
+@assembly ../MyApp/bin/Debug/net10.0/MyApp.dll
+@namespace MyApp.Domain
+@appsettings ../MyApp/appsettings.json
+@service MyApp.DependencyInjection.AddInfrastructure
+@context MyApp.Data.AppDbContext
+@provider sqlite
+@connection Data Source=app.db
+
+Db.Customers.Where(c => c.IsActive)
+```
+
+| Directive | Meaning |
+| --- | --- |
+| `@assembly <path>` | Reference a DLL. Repeatable. |
+| `@package <id>[@version]` | Restore a NuGet package. Repeatable. |
+| `@context <type>` | The `DbContext` type exposed as `Db`. |
+| `@provider <sqlite\|sqlserver>` | Database provider. Omit it to use the context your `@service` methods register. |
+| `@connection <connection string>` | Connection string for the provider. |
+| `@factory <Namespace.Type.Method>` | Custom `DbContext` factory method. |
+| `@appsettings <path>` | Configuration JSON file. Repeatable, later files override earlier ones. |
+| `@service <Namespace.Type.Method>` | Service registration method. Repeatable, run in order. |
+| `@framework <net10.0\|net11.0>` | .NET runtime. |
+| `@efcore <version>` | EF Core version. |
+
+Rules:
+
+- Directives go before the code, one per line, optionally prefixed with `//`. Blank lines and ordinary comments may sit between them.
+- Relative paths resolve from the script's folder (the workspace folder for an unsaved script).
+- A script with these directives and no `@profile` uses **only** its own settings; the active profile is ignored.
+- With `@profile <name>`, the directives extend that saved profile: repeatable ones are added, single-value ones replace the profile's.
+- `@connection` puts the connection string in the file in plain text. Keep secrets in a saved profile and reference it with `@profile` instead.
+
+Collections and notebooks keep using the profile chosen in their toolbar.
+
+</details>
+
+<details>
 <summary><strong>LINQPad query compatibility</strong></summary>
 
 LINQPad query headers are supported. `Expression` and `Statements` are interchangeable and run the same way — statements run normally, and a final expression without a semicolon is displayed automatically. A `Program` query invokes its parameterless `Main` (including async and value-returning forms).

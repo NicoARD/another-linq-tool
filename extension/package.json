@@ -647,7 +647,7 @@
   "scripts": {
     "build:runner": "node ./scripts/build-runner.js",
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test scripts/collection.test.js scripts/notebook.test.js",
+    "test": "npm run compile && node --test scripts/collection.test.js scripts/notebook.test.js scripts/inlineProfile.test.js",
     "test:stateful": "dotnet build ../runner/LinqRunner --nologo && npm run compile && node --test scripts/stateful.test.js",
     "test:integration": "npm run compile && node scripts/run-collection-integration.js",
     "watch": "tsc -watch -p ./",

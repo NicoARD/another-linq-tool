@@ -4,7 +4,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { ExecuteResult, RunnerClient } from './runnerClient';
 import { ResultPanel } from './resultPanel';
-import { ProfileManager } from './profiles';
+import { ProfileManager, ResolvedProfile } from './profiles';
+import { applyInlineProfile, INLINE_DIRECTIVES, parseScriptHeader } from './inlineProfile';
 import { ConfigPanel } from './configPanel';
 import { resolveManagedRunner, selectRunnerFramework } from './runtimeManager';
 import { registerLanguageModelTools } from './lmTools';
@@ -162,10 +163,33 @@ async function provideCompletionItems(
         });
     }
 
+    const directiveValue = /^\s*(?:\/\/\s*)?@(provider|framework)\s+(.*)$/i.exec(linePrefix);
+    if (directiveValue) {
+        const values = directiveValue[1].toLowerCase() === 'provider' ? ['sqlite', 'sqlserver'] : ['net10.0', 'net11.0'];
+        const range = directiveValueRange(document, position, directiveValue[2]);
+        return values.map((value) => {
+            const item = new vscode.CompletionItem(value, vscode.CompletionItemKind.Value);
+            item.range = range;
+            return item;
+        });
+    }
+    // Directives only exist in the header, so `@identifier` further down still gets C# completion.
+    const inHeader = document.getText(new vscode.Range(0, 0, position.line, 0))
+        .split(/\r?\n/).every((line) => /^\s*(?:$|<|\/\/|@)/.test(line));
+    const directiveName = inHeader ? /^\s*(?:\/\/\s*)?@([A-Za-z]*)$/.exec(linePrefix) : null;
+    if (directiveName) {
+        return ['profile', 'namespace', 'kind', ...INLINE_DIRECTIVES].map((name) => {
+            const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Keyword);
+            item.detail = 'Another LINQ Tool directive';
+            item.range = directiveValueRange(document, position, directiveName[1]);
+            return item;
+        });
+    }
+
     const namespaceDirective = /^\s*(?:\/\/\s*)?@namespace(?:\s+(.*))?$/i.exec(linePrefix);
     const xmlNamespace = /^\s*<Namespace>([^<]*)$/i.exec(linePrefix);
-    const parsed = parseProfileDirective(document.getText());
-    const profile = await profiles.resolveActive(parsed.profileName);
+    const parsed = await resolveScriptProfile(document.getText(), scriptBaseDir(document));
+    const profile = parsed.profile;
     if (cancellationToken.isCancellationRequested) {
         return undefined;
     }
@@ -341,44 +365,28 @@ async function discoverContexts(
     return runnerClient.discoverContexts(assemblies);
 }
 
-/** Reads an optional `@profile <name>` directive and masks its text so diagnostics retain their line numbers. */
-function parseProfileDirective(text: string): { profileName?: string; body: string } {
-    let inQueryHeader = false;
-    let offset = 0;
+/** Folder that relative paths in a script's directives resolve against. */
+function scriptBaseDir(document?: vscode.TextDocument): string | undefined {
+    return document?.uri.scheme === 'file'
+        ? path.dirname(document.uri.fsPath)
+        : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
 
-    for (const lineMatch of text.matchAll(/[^\r\n]*(?:\r\n|\n|$)/g)) {
-        const rawLine = lineMatch[0];
-        const line = rawLine.replace(/\r?\n$/, '');
-        const trimmed = line.trim().replace(/^\uFEFF/, '');
-
-        if (inQueryHeader) {
-            inQueryHeader = !/<\/Query\s*>/i.test(trimmed);
-        } else if (!trimmed) {
-            // Blank lines are allowed within the metadata block.
-        } else if (/^<Query\b/i.test(trimmed)) {
-            inQueryHeader = !/<\/Query\s*>/i.test(trimmed);
-        } else {
-            const directive = /^(?:\/\/[ \t]*)?@(profile|kind|query|namespace)[ \t]+(.+?)[ \t]*$/i.exec(trimmed);
-            if (!directive) {
-                break;
-            }
-
-            if (directive[1].toLowerCase() === 'profile') {
-                const masked = line.replace(/[^\r\n]/g, ' ');
-                return {
-                    profileName: directive[2].trim(),
-                    body: text.slice(0, offset) + masked + text.slice(offset + line.length),
-                };
-            }
-        }
-
-        offset += rawLine.length;
-        if (rawLine.length === 0) {
-            break;
-        }
-    }
-
-    return { body: text };
+/**
+ * Resolves the profile a script runs with. `@profile` (or the override) selects a saved profile and
+ * the script's own profile directives are layered on top. A script that only has its own directives
+ * runs with exactly those, ignoring the active profile.
+ */
+async function resolveScriptProfile(
+    text: string,
+    baseDir: string | undefined,
+    profileOverride?: string,
+): Promise<{ profile?: ResolvedProfile; profileName?: string; body: string; errors: string[] }> {
+    const header = parseScriptHeader(text);
+    const profileName = profileOverride?.trim() || header.profileName;
+    const base = profileName || !header.inline ? await profiles.resolveActive(profileName) : undefined;
+    const profile = header.inline ? applyInlineProfile(base, header.inline, baseDir) : base;
+    return { profile, profileName, body: header.body, errors: header.errors };
 }
 
 function fingerprintAssemblies(assemblies: readonly string[]): (string | number)[][] {
@@ -449,7 +457,8 @@ async function runCurrentFile(context: vscode.ExtensionContext): Promise<void> {
         { location: vscode.ProgressLocation.Notification, title: 'Running script…', cancellable: true },
         async (_progress, cancellationToken) => {
             try {
-                const { result } = await executeScript(context, editor.document.getText(), cancellationToken);
+                const { result } = await executeScript(
+                    context, editor.document.getText(), cancellationToken, undefined, scriptBaseDir(editor.document));
                 ResultPanel.show(result, title);
             } catch (err) {
                 if (cancellationToken.isCancellationRequested) {
@@ -473,11 +482,14 @@ async function executeScript(
     text: string,
     cancellationToken?: vscode.CancellationToken,
     profileOverride?: string,
+    baseDir: string | undefined = scriptBaseDir(),
 ): Promise<{ result: ExecuteResult; profileName?: string; warnings: string[] }> {
     const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
-    const parsed = parseProfileDirective(text);
-    const profileName = profileOverride?.trim() || parsed.profileName;
-    const profile = await profiles.resolveActive(profileName);
+    const parsed = await resolveScriptProfile(text, baseDir, profileOverride);
+    if (parsed.errors.length > 0) {
+        throw new Error(parsed.errors.join(' '));
+    }
+    const { profile, profileName } = parsed;
     const warnings: string[] = [];
     if (profileName && profile?.name !== profileName) {
         const warning = `Profile "${profileName}" was not found. Using "${profile?.name ?? 'no profile'}".`;
@@ -535,8 +547,11 @@ async function debugCurrentFile(context: vscode.ExtensionContext): Promise<void>
     const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
     const title = path.basename(editor.document.fileName);
     const documentText = editor.document.getText();
-    const { profileName, body } = parseProfileDirective(documentText);
-    const profile = await profiles.resolveActive(profileName);
+    const { profile, profileName, body, errors } = await resolveScriptProfile(documentText, scriptBaseDir(editor.document));
+    if (errors.length > 0) {
+        vscode.window.showErrorMessage(`Another LINQ Tool: ${errors.join(' ')}`);
+        return;
+    }
     if (profileName && profile?.name !== profileName) {
         vscode.window.showWarningMessage(
             `Another LINQ Tool: profile "${profileName}" from the @profile directive was not found. Using "${profile?.name ?? 'no profile'}".`,

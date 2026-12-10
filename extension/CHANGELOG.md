@@ -6,6 +6,7 @@ All notable changes to Another LINQ Tool are documented in this file.
 
 - Add application services to profiles (**Advanced** tab): list `appsettings` JSON files and service registration methods (`Namespace.Type.Method`), and scripts get a `Services` global backed by your application's own `IServiceCollection` and `IConfiguration`.
 - With services configured, `Db` is resolved from the same scope as your application's services, so both share one `DbContext`. A provider or context factory on the profile is registered last and replaces the application's own `DbContext` registration; leave the provider on **None / custom** to use the application's registration as is.
+- Let a script build its own profile with header directives instead of selecting a saved one: `@assembly`, `@package`, `@context`, `@provider`, `@connection`, `@factory`, `@appsettings`, `@service`, `@framework`, and `@efcore`. Relative paths resolve from the script's folder. Combined with `@profile`, the directives extend that saved profile.
 
 ## 1.6.1
 
