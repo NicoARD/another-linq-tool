@@ -1,0 +1,114 @@
+# linqrunner
+
+Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the command-line counterpart of the [Another LINQ Tool VS Code extension](../extension/README.md) and uses the same execution engine, so a script gives the same result in both.
+
+```text
+> linqrunner examples/hello.linq
+Name   Age
+-----  ---
+Ada    36
+Grace  45
+(2 rows)
+```
+
+## Install
+
+You need the .NET 8 SDK or newer. From the repository root, either run it straight from source:
+
+```powershell
+dotnet run --project cli/LinqRunner.Cli -- examples/hello.linq
+```
+
+or install it as a `dotnet tool` so `linqrunner` is on your PATH:
+
+```powershell
+dotnet pack cli/LinqRunner.Cli -c Release -o artifacts
+dotnet tool install --global AnotherLinqTool.Cli --add-source artifacts
+```
+
+The package is not published to NuGet.org; it is built locally as shown.
+
+## Usage
+
+```text
+linqrunner <script> [options]
+linqrunner - [options]            Read the script from standard input.
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
+| `-i`, `--import <namespace>` | Import a namespace. Repeatable. |
+| `-p`, `--package <id[@version]>` | Restore and reference a NuGet package. Repeatable. |
+| `--appsettings <path>` | Load a configuration JSON file; later files override earlier ones. Repeatable. |
+| `--service <Type.Method>` | Run a service registration method (`Namespace.Type.Method`). Repeatable. |
+| `--context <type>` | `DbContext` type exposed to the script as `Db`. |
+| `--provider <name>` | Database provider: `sqlite` or `sqlserver`. |
+| `--connection <string>` | Connection string for the provider. |
+| `--factory <Type.Method>` | Custom `DbContext` factory method. |
+| `--ef-version <version>` | EF Core version, when the provider must be restored. |
+| `--bypass-query-filters` | Ignore EF Core global query filters for reads. |
+| `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
+| `--sql` | Also print the SQL that EF Core ran (to standard error). |
+| `--json` | Print the full result as JSON instead of text. |
+| `-v`, `--verbose` | Print stack traces and timing. |
+| `-h`, `--help` | Show help. |
+| `--version` | Show the version. |
+
+Options can appear before or after the script, and `--name=value` works as well as `--name value`. Unknown options, missing values, and a second script are errors.
+
+## Scripts that describe themselves
+
+A script can carry its settings as directives at the top, so it needs no options and runs the same for anyone, here and in VS Code:
+
+```csharp
+@assembly ../MyApp/bin/Debug/net10.0/MyApp.dll
+@namespace MyApp.Domain
+@appsettings ../MyApp/appsettings.json
+@service MyApp.DependencyInjection.AddInfrastructure
+@context MyApp.Data.AppDbContext
+@provider sqlite
+@connection Data Source=app.db
+
+Db.Customers.Where(c => c.IsActive)
+```
+
+The directives are `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
+
+- Relative paths in directives resolve from the script's folder. Relative paths in options resolve from the current directory.
+- Options add to the repeatable directives and override the single-value ones, so `--connection` can point a script at another database without editing it.
+- `@profile` is ignored with a warning: saved profiles and their stored connection strings exist only in VS Code.
+- `@framework` cannot change the runtime of a process that is already running, so a mismatch is a warning. The tool runs on the newest installed .NET runtime.
+
+## Output
+
+By default the script's console output is printed first, then each `Dump()` call (with its label), then the value of the final expression. Sequences print as tables, objects as `Name : value` lines, and everything else as text. All of that goes to standard output.
+
+Warnings, compile errors (as `file(line,column): error CS…`), exceptions, and `--sql` output go to standard error, so piping standard output gives you only the data.
+
+`--json` replaces the text with the complete result object the extension receives: value, dumps, diagnostics, error, console output, and SQL. Use it when another program consumes the result.
+
+Console output is captured and printed when the script finishes; it is not streamed while the script runs.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The script ran successfully. |
+| 1 | The script failed: a compile error or an unhandled exception. |
+| 2 | Bad usage or setup: an unknown option, a missing file, an assembly, package, or service that could not be loaded. |
+| 130 | Cancelled with Ctrl+C. |
+
+The first Ctrl+C asks the script to stop. A script stuck in synchronous code cannot respond to that, so the process ends two seconds later; a second Ctrl+C ends it immediately.
+
+## Security
+
+Scripts are arbitrary C# and run with your permissions. A script's directives can load any assembly or package it names, so only run scripts you trust. A `@connection` directive stores the connection string in the file as plain text; in a pipeline, pass `--connection` from a secret instead.
+
+## Tests
+
+```powershell
+dotnet build cli/LinqRunner.Cli
+dotnet build fixtures/TestModel
+node --test cli/test/cli.test.js
+```

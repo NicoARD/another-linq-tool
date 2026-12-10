@@ -1,0 +1,183 @@
+using System.Reflection;
+using System.Text;
+using LinqRunner.Cli;
+using LinqRunner.Data;
+using LinqRunner.Results;
+using LinqRunner.Scripting;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
+
+// linqrunner: runs one C# query script with the same engine the VS Code extension uses.
+// Exit codes: 0 success, 1 the script failed, 2 bad usage or setup, 130 cancelled.
+const int ExitSuccess = 0, ExitScriptFailed = 1, ExitUsage = 2, ExitCancelled = 130;
+
+Console.OutputEncoding = Encoding.UTF8;
+
+CommandLine command;
+try
+{
+    command = CommandLine.Parse(args);
+}
+catch (UsageException ex)
+{
+    return Fail(ex.Message);
+}
+
+if (command.Has("help") || args.Length == 0)
+{
+    Console.WriteLine(CommandLine.Help());
+    return ExitSuccess;
+}
+
+if (command.Has("version"))
+{
+    var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+    Console.WriteLine($"linqrunner {version?.Split('+')[0]} (.NET {Environment.Version})");
+    return ExitSuccess;
+}
+
+if (command.Script is null)
+{
+    return Fail("No script given.");
+}
+
+var rowLimit = 1000;
+if (command.Single("limit") is { } limit && (!int.TryParse(limit, out rowLimit) || rowLimit < 1))
+{
+    return Fail($"--limit must be a positive number, not '{limit}'.");
+}
+
+string source, scriptName, baseDirectory;
+if (command.Script == "-")
+{
+    source = await Console.In.ReadToEndAsync();
+    scriptName = "<stdin>";
+    baseDirectory = Environment.CurrentDirectory;
+}
+else if (File.Exists(command.Script))
+{
+    var path = Path.GetFullPath(command.Script);
+    source = await File.ReadAllTextAsync(path);
+    scriptName = command.Script;
+    baseDirectory = Path.GetDirectoryName(path)!;
+}
+else
+{
+    return Fail($"Script file not found: {command.Script}", usageHint: false);
+}
+
+// The script's own profile directives supply whatever the command line does not.
+ScriptDirectives directives;
+string? factoryType = null, factoryMethod = null;
+try
+{
+    directives = ScriptDirectives.Parse(source, baseDirectory);
+    if (command.Single("factory") is { } factory)
+    {
+        (factoryType, factoryMethod) = ScriptDirectives.SplitMethod(factory, "--factory");
+    }
+}
+catch (FormatException ex)
+{
+    return Fail(ex.Message, usageHint: false);
+}
+
+if (directives.ProfileName is not null)
+{
+    Console.Error.WriteLine(
+        $"warning: @profile '{directives.ProfileName}' ignored. Saved profiles exist only in the VS Code extension.");
+}
+
+if (directives.Framework is not null && directives.Framework != $"net{Environment.Version.Major}.0")
+{
+    Console.Error.WriteLine(
+        $"warning: @framework {directives.Framework} ignored. Running on .NET {Environment.Version.Major}; " +
+        "set DOTNET_ROLL_FORWARD or install the runtime you want.");
+}
+
+var dbRequest = new DbContextRequest
+{
+    Context = command.Single("context") ?? directives.Context,
+    Provider = command.Single("provider")?.ToLowerInvariant() ?? directives.Provider,
+    ConnectionString = command.Single("connection") ?? directives.ConnectionString,
+    FactoryType = factoryType ?? directives.FactoryType,
+    FactoryMethod = factoryType is null ? directives.FactoryMethod : factoryMethod,
+    EfCoreVersion = command.Single("ef-version") ?? directives.EfCoreVersion,
+    BypassQueryFilters = command.Has("bypass-query-filters"),
+};
+
+var servicesRequest = new ServicesRequest
+{
+    AppSettings = [.. directives.AppSettings, .. command.All("appsettings").Select(Path.GetFullPath)],
+    Configurators = [.. directives.Services, .. command.All("service")],
+};
+
+// The engine skips files that do not exist, which suits a saved profile in the editor but hides a
+// mistyped path here: the script would then fail later with an unrelated "type not found" error.
+string[] assemblyPaths = [.. directives.Assemblies, .. command.All("assembly").Select(Path.GetFullPath)];
+foreach (var (kind, path) in assemblyPaths.Select(path => ("Assembly", path))
+    .Concat(servicesRequest.AppSettings.Select(path => ("Settings file", path))))
+{
+    if (!File.Exists(path))
+    {
+        return Fail($"{kind} not found: {path}", usageHint: false);
+    }
+}
+
+// First Ctrl+C asks the script to stop; a script stuck in synchronous code cannot observe that,
+// so the process ends shortly after. A second Ctrl+C ends it immediately.
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    if (cancellation.IsCancellationRequested)
+    {
+        return;
+    }
+
+    e.Cancel = true;
+    cancellation.Cancel();
+    _ = Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(_ => Environment.Exit(ExitCancelled));
+};
+
+var result = await ScriptExecutor.ExecuteAsync(
+    directives.Source,
+    rowLimit,
+    assemblyPaths,
+    command.All("import"),
+    [.. directives.Packages, .. command.All("package")],
+    dbRequest,
+    cancellation.Token,
+    servicesRequest: servicesRequest);
+
+if (command.Has("json"))
+{
+    Console.WriteLine(JsonConvert.SerializeObject(result, new JsonSerializerSettings
+    {
+        ContractResolver = new CamelCasePropertyNamesContractResolver(),
+        NullValueHandling = NullValueHandling.Ignore,
+        Formatting = Formatting.Indented,
+    }));
+}
+else
+{
+    ResultRenderer.Render(result, scriptName, command.Has("sql"), command.Has("verbose"), Console.Out, Console.Error);
+}
+
+return result.Status switch
+{
+    "success" => ExitSuccess,
+    "cancelled" => ExitCancelled,
+    "infrastructureError" => ExitUsage,
+    _ => ExitScriptFailed,
+};
+
+static int Fail(string message, bool usageHint = true)
+{
+    Console.Error.WriteLine($"error: {message}");
+    if (usageHint)
+    {
+        Console.Error.WriteLine("Run 'linqrunner --help' for usage.");
+    }
+
+    return 2;
+}

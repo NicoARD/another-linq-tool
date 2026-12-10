@@ -1,6 +1,7 @@
 name: CI
 
-# Every pull request and every push to the default branch runs the tests and builds the VSIX.
+# Every pull request and every push to the default branch runs the extension, runner, and
+# command-line tests and builds the VSIX.
 # A push to the default branch whose extension version has no matching git tag also publishes
 # a GitHub release for that version, so bumping "version" in extension/package.json is the
 # only step needed to ship.
@@ -36,13 +37,22 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          # 9.0 builds the net9.0 test fixture used by the command-line tests.
+          dotnet-version: |
+            8.0.x
+            9.0.x
       - id: version
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test
       - run: npm run test:stateful
+      - name: Build and test the command-line tool
+        working-directory: .
+        run: |
+          dotnet build cli/LinqRunner.Cli --nologo
+          dotnet build fixtures/TestModel --nologo
+          node --test cli/test/cli.test.js
       - run: npm run release:check
       - uses: actions/upload-artifact@v4
         with:

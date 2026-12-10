@@ -1,7 +1,51 @@
 # Another LINQ Tool
 
-[Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool)
-Run and debug C# queries against your own code, packages, and EF Core models without creating a console application. Another LINQ Tool combines a VS Code extension with a standalone .NET runner, supporting both individual scripts and notebook-style script collections.
+Run and debug C# queries against your own code, packages, services, and EF Core models without creating a console application. Write a query, run it, and see values, objects, and tables, from VS Code or from a terminal.
+
+This repository holds three parts that share one execution engine:
+
+| Part | Folder | What it is |
+| --- | --- | --- |
+| **VS Code extension** | [extension/](extension/README.md) | Editor integration: run and debug scripts, collections and notebooks, profiles, IntelliSense, and a result panel. |
+| **Command-line tool** | [cli/](cli/README.md) | `linqrunner`: runs a script from a terminal or a build pipeline and prints the result as text or JSON. |
+| **Runner** | [runner/](runner/README.md) | The engine: Roslyn compilation, assembly and NuGet loading, services and `DbContext` construction, SQL capture, and result serialization. |
+
+The extension drives the runner as a separate process over JSON-RPC. The command-line tool hosts the same engine in-process. A script behaves the same in both.
+
+## Quick start
+
+**In VS Code:** [install the extension from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. The [user guide](extension/README.md) covers profiles, collections, notebooks, and settings.
+
+**In a terminal:**
+
+```powershell
+dotnet build cli/LinqRunner.Cli
+dotnet run --project cli/LinqRunner.Cli -- examples/hello.linq
+```
+
+```text
+Name   Age
+-----  ---
+Ada    36
+Grace  45
+(2 rows)
+```
+
+See the [command-line guide](cli/README.md) for options, installing it as a `dotnet tool`, and exit codes.
+
+A script can carry its own settings as directives, so the same file runs in both places with no profile and no options:
+
+```csharp
+@assembly ../MyApp/bin/Debug/net10.0/MyApp.dll
+@namespace MyApp.Domain
+@context MyApp.Data.AppDbContext
+@provider sqlite
+@connection Data Source=app.db
+
+Db.Customers.Where(c => c.IsActive)
+```
+
+## VS Code extension
 
 | Workflow | File Types | Best For |
 | --- | --- | --- |
@@ -10,8 +54,6 @@ Run and debug C# queries against your own code, packages, and EF Core models wit
 | Stateful notebook | `.linqnb`, `.csxnb` | Ordered C# and Markdown cells with shared live variables |
 
 Press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run a script or the focused collection block. Set breakpoints and press <kbd>F5</kbd> to debug. Final expressions and `Dump()` calls render as inspectable values, objects, and tables.
-
-**Using the extension?** Start with the [user guide](extension/README.md). The build and development instructions below are for working on this repository.
 
 The packaged extension includes one portable roll-forward runner. It reuses a compatible installed runtime or acquires one through Microsoft's .NET Install Tool, so extension users do not need to install .NET manually or wait for a runner rebuild when a newer runtime is selected.
 
@@ -25,7 +67,7 @@ LINQPad `Expression` and `Statements` query kinds are interchangeable in Another
 
 Result values and `Dump()` output retain nested objects and collections. Expand their disclosure arrows in the result panel to navigate into lists and properties.
 
-## Script Collections
+### Script Collections
 
 Collections are native VS Code notebooks backed by XML, with three parts:
 
@@ -39,7 +81,7 @@ Results appear beneath each block by default, including nested values, console o
 
 See the [collection walkthrough](extension/README.md#script-collections) for an example.
 
-## Stateful Notebooks
+### Stateful Notebooks
 
 Available starting in **1.5.1**. Independent script collections were introduced in **1.5.0**.
 
@@ -79,9 +121,15 @@ You need:
 
 - .NET 8 SDK or newer
 - Node.js 20 or newer
-- Visual Studio Code 1.85 or newer
+- Visual Studio Code 1.85 or newer (extension only)
 
-From this directory, build a release-candidate VSIX:
+Build the runner, the command-line tool, and the test fixture together from the repository root:
+
+```powershell
+dotnet build AnotherLinqTool.sln
+```
+
+Build a release-candidate VSIX of the extension:
 
 ```powershell
 cd extension
@@ -98,7 +146,7 @@ The complete extension setup, usage, profiles, and settings guide is in [extensi
 
 ## Development And Validation
 
-Run these commands from the `extension` directory:
+Extension and runner checks run from the `extension` directory:
 
 | Command | Checks |
 | --- | --- |
@@ -119,31 +167,32 @@ npm run test:integration
 
 Integration checks cover untitled collection creation, both collection extensions, namespace and code completion, independent execution, saved/cleared outputs, XML/UI switching, setup-cell ordering, ordinary-script execution, and notebook breakpoints with stepping and local inspection.
 
-CI runs `npm test` and `npm run release:check` on Windows. The interactive integration suite is a separate local check and requires a desktop environment.
+The command-line tool has its own smoke tests, run from the repository root after building it and the fixture:
+
+```powershell
+dotnet build cli/LinqRunner.Cli
+dotnet build fixtures/TestModel
+node --test cli/test/cli.test.js
+```
+
+CI runs `npm test`, `npm run test:stateful`, the command-line tests, and `npm run release:check` on Windows. The interactive integration suite is a separate local check and requires a desktop environment.
 
 ## Repository layout
 
 ```text
-runner/LinqRunner/  Portable roll-forward runner: Roslyn execution and JSON-RPC server
-extension/          VS Code extension: editor integration, notebooks, profiles, and results
-extension/scripts/  Build, format tests, native integration tests, and package checks
-fixtures/TestModel/ Example model assembly used by the sample profiles
-examples/           Sample C# query scripts
+runner/LinqRunner/     The engine: Roslyn execution, loading, services, DbContext, JSON-RPC server
+cli/LinqRunner.Cli/    linqrunner command-line tool, hosting the engine in-process
+cli/test/              Command-line smoke tests
+extension/             VS Code extension: editor integration, notebooks, profiles, and results
+extension/scripts/     Build, format tests, native integration tests, and package checks
+fixtures/TestModel/    Example model assembly used by the samples and tests
+examples/              Sample C# query scripts
+AnotherLinqTool.sln    Runner, command-line tool, and fixture
 ```
 
-The extension starts the runner and communicates with it through JSON-RPC over standard input/output. Script execution happens in the runner process.
+The runner owns Roslyn compilation, dependency loading, service and DbContext construction, SQL capture, and bounded result serialization. The extension owns saved profiles, runtime selection, notebook persistence, source mapping, and presentation. The command-line tool owns argument parsing and text output. Application assemblies are reused within a runner process; dependency changes trigger process replacement rather than in-process unloading.
 
-The runner owns Roslyn compilation, dependency loading, DbContext construction, SQL capture, and bounded result serialization. The extension owns profiles, runtime selection, notebook persistence, source mapping, and presentation. Application assemblies are reused within the runner; dependency changes trigger process replacement rather than in-process unloading.
-
-## Running without VS Code
-
-Run a script directly through the runner:
-
-```powershell
-dotnet run --project runner/LinqRunner -- execute examples/hello.linq
-```
-
-The runner writes the serialized result to standard output. This is useful for checking runner behavior independently of VS Code.
+Profile directives in a script (`@assembly`, `@service`, …) are parsed in two places that must stay in step: `runner/LinqRunner/Scripting/ScriptDirectives.cs` for the command-line tool, and `extension/src/inlineProfile.ts` for the extension, which needs them before it can choose a runtime and start a runner.
 
 ## Samples
 
@@ -163,11 +212,13 @@ To use the assembly or database samples, first build the fixture:
 dotnet build fixtures/TestModel
 ```
 
-Then create the equivalent profile through **Another LINQ Tool: Configure Profiles**. `linqrunner.json` remains only as a legacy import format; its profiles are migrated to VS Code user settings on first activation.
+`examples/inline-profile.linq` then runs as is, in VS Code or with `linqrunner`. For the other database samples, create the equivalent profile through **Another LINQ Tool: Configure Profiles**. `linqrunner.json` remains only as a legacy import format; its profiles are migrated to VS Code user settings on first activation.
 
 ## Security
 
-Scripts are arbitrary C# code and run with your user permissions; the runner is not a sandbox. Only run scripts and load assemblies or packages you trust. Connection strings entered through the profile editor are stored in VS Code Secret Storage, not in the settings JSON.
+Scripts are arbitrary C# code and run with your user permissions; the runner is not a sandbox. Only run scripts and load assemblies or packages you trust. This applies equally to the command-line tool: a script's directives can load any assembly or package it names. Connection strings entered through the profile editor are stored in VS Code Secret Storage, not in the settings JSON.
+
+A `@connection` directive stores the connection string in the script as plain text; keep real credentials in a saved profile, or pass `--connection` from a secret in your pipeline.
 
 Collections persist result values, console output, SQL, and parameters. Use **Clear All Results**, then save, before sharing files that may contain sensitive data. Profile exports can also contain connection strings.
 

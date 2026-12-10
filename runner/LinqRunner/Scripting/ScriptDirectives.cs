@@ -1,0 +1,121 @@
+namespace LinqRunner.Scripting;
+
+/// <summary>
+/// The profile a script declares for itself with header directives (<c>@assembly</c>, <c>@service</c>, ...).
+/// The VS Code extension reads these before it starts a runner; this is the same grammar for the
+/// command-line tool (<c>cli/</c>), so a script runs standalone with no options. Keep it in step with
+/// <c>extension/src/inlineProfile.ts</c>.
+/// </summary>
+public sealed class ScriptDirectives
+{
+    private static readonly HashSet<string> RunnerDirectives = new(StringComparer.OrdinalIgnoreCase) { "kind", "query", "namespace" };
+
+    public List<string> Assemblies { get; } = [];
+    public List<string> Packages { get; } = [];
+    public List<string> AppSettings { get; } = [];
+    public List<string> Services { get; } = [];
+    public string? Context { get; private set; }
+    public string? Provider { get; private set; }
+    public string? ConnectionString { get; private set; }
+    public string? FactoryType { get; private set; }
+    public string? FactoryMethod { get; private set; }
+    public string? EfCoreVersion { get; private set; }
+    public string? Framework { get; private set; }
+    public string? ProfileName { get; private set; }
+
+    /// <summary>The script with these directives blanked, so line numbers and offsets are unchanged.</summary>
+    public string Source { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Reads the directive block at the top of <paramref name="source"/>. Parsing stops at the first line
+    /// that is not blank, a comment, a LINQPad <c>&lt;Query&gt;</c> header, or a known directive.
+    /// Relative paths resolve against <paramref name="baseDirectory"/> (the script's folder).
+    /// </summary>
+    public static ScriptDirectives Parse(string source, string baseDirectory)
+    {
+        var result = new ScriptDirectives();
+        var masked = source.ToCharArray();
+        var inQueryHeader = false;
+        var offset = 0;
+
+        while (offset < source.Length)
+        {
+            var end = source.IndexOf('\n', offset);
+            var next = end < 0 ? source.Length : end + 1;
+            var line = source[offset..(end < 0 ? source.Length : end)].TrimEnd('\r');
+            var trimmed = line.Trim().TrimStart('﻿');
+
+            if (inQueryHeader)
+            {
+                inQueryHeader = !trimmed.Contains("</Query", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (trimmed.StartsWith("<Query", StringComparison.OrdinalIgnoreCase))
+            {
+                inQueryHeader = !trimmed.Contains("</Query", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (trimmed.Length > 0)
+            {
+                var isComment = trimmed.StartsWith("//", StringComparison.Ordinal);
+                var text = isComment ? trimmed[2..].TrimStart() : trimmed;
+                var separator = text.IndexOfAny([' ', '\t']);
+                var name = text.StartsWith('@') && separator > 1 ? text[1..separator] : null;
+                var value = name is null ? string.Empty : text[separator..].Trim();
+
+                if (name is null || value.Length == 0 || !name.All(char.IsAsciiLetter)
+                    || !(RunnerDirectives.Contains(name) || result.Apply(name, value, baseDirectory)))
+                {
+                    if (!isComment)
+                    {
+                        break;
+                    }
+                }
+                else if (!RunnerDirectives.Contains(name))
+                {
+                    for (var i = offset; i < offset + line.Length; i++)
+                    {
+                        masked[i] = ' ';
+                    }
+                }
+            }
+
+            offset = next;
+        }
+
+        result.Source = new string(masked);
+        return result;
+    }
+
+    // Returns false for a name that is not a profile directive.
+    private bool Apply(string name, string value, string baseDirectory)
+    {
+        switch (name.ToLowerInvariant())
+        {
+            case "assembly": Assemblies.Add(Path.GetFullPath(value, baseDirectory)); break;
+            case "appsettings": AppSettings.Add(Path.GetFullPath(value, baseDirectory)); break;
+            case "package": Packages.Add(value); break;
+            case "service": Services.Add(value); break;
+            case "context": Context = value; break;
+            case "provider": Provider = value.ToLowerInvariant(); break;
+            case "connection" or "connectionstring": ConnectionString = value; break;
+            case "efcore": EfCoreVersion = value; break;
+            case "framework": Framework = value.ToLowerInvariant(); break;
+            case "profile": ProfileName ??= value; break;
+            case "factory": (FactoryType, FactoryMethod) = SplitMethod(value, "@factory"); break;
+            default: return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Splits <c>Namespace.Type.Method</c> into its type and method.</summary>
+    public static (string Type, string Method) SplitMethod(string value, string source)
+    {
+        var separator = value.LastIndexOf('.');
+        if (separator <= 0 || separator == value.Length - 1)
+        {
+            throw new FormatException($"{source} '{value}' must be 'Namespace.Type.Method'.");
+        }
+
+        return (value[..separator], value[(separator + 1)..]);
+    }
+}

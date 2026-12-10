@@ -1,0 +1,110 @@
+// Smoke tests for the linqrunner command-line tool. Build it first:
+//   dotnet build cli/LinqRunner.Cli
+//   node --test cli/test
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+
+const root = path.resolve(__dirname, '..', '..');
+const cli = path.join(root, 'cli', 'LinqRunner.Cli', 'bin', 'Debug', 'net8.0', 'LinqRunner.Cli.dll');
+
+function run(args, input) {
+    const result = spawnSync('dotnet', [cli, ...args], { input, encoding: 'utf8', cwd: os.tmpdir() });
+    return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n'), err: result.stderr.replace(/\r\n/g, '\n') };
+}
+
+test('help lists the options and exits 0', () => {
+    const { code, out } = run(['--help']);
+    assert.equal(code, 0);
+    assert.match(out, /Usage:\n\s+linqrunner <script> \[options\]/);
+    assert.match(out, /--appsettings <path>/);
+});
+
+test('a sequence result is printed as a table', () => {
+    const { code, out, err } = run([path.join(root, 'examples', 'hello.linq')]);
+    assert.equal(code, 0, err);
+    assert.equal(out, 'Name   Age\n-----  ---\nAda    36\nGrace  45\n(2 rows)\n');
+});
+
+test('options may come before the script and limit the rows', () => {
+    const { code, out } = run(['--limit=1', path.join(root, 'examples', 'hello.linq')]);
+    assert.equal(code, 0);
+    assert.match(out, /Ada\s+36\n\(first 1 rows shown/);
+    assert.doesNotMatch(out, /Grace/);
+});
+
+test('script from stdin: console output, then the value', () => {
+    const { code, out } = run(['-'], 'Console.WriteLine("hi");\nnew { A = 1, Name = "x" }');
+    assert.equal(code, 0);
+    assert.equal(out, 'hi\nA    : 1\nName : x\n');
+});
+
+test('--json prints the raw result', () => {
+    const { code, out } = run(['-', '--json'], '1 + 1');
+    assert.equal(code, 0);
+    const result = JSON.parse(out);
+    assert.equal(result.status, 'success');
+    assert.equal(result.value.text, '2');
+});
+
+test('a compile error goes to stderr with its position and exits 1', () => {
+    const { code, out, err } = run(['-'], '\nint x = "a";');
+    assert.equal(code, 1);
+    assert.equal(out, '');
+    assert.match(err, /^<stdin>\(2,9\): error CS0029:/);
+});
+
+test('a runtime error reports the exception chain and exits 1', () => {
+    const { code, err } = run(['-'], 'throw new InvalidOperationException("boom", new Exception("inner"));');
+    assert.equal(code, 1);
+    assert.match(err, /error: System\.InvalidOperationException: boom\n\s+caused by: System\.Exception: inner/);
+});
+
+test('usage mistakes exit 2 with a hint', () => {
+    for (const args of [['x.linq', '--nope'], ['x.linq', '--limit'], ['--limit', 'abc', 'x.linq'], ['a.linq', 'b.linq'], ['--json']]) {
+        const { code, err } = run(args);
+        assert.equal(code, 2, args.join(' '));
+        assert.match(err, /^error: /);
+    }
+    assert.match(run(['missing.linq']).err, /Script file not found: missing\.linq/);
+});
+
+test('an assembly that does not exist is an error, not silently skipped', () => {
+    const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
+    assert.equal(result.code, 2);
+    assert.match(result.err, /Assembly not found: .*Missing\.dll/);
+    assert.equal(result.out, '');
+});
+
+test('a script can supply its own settings with directives; options override them', (t) => {
+    const fixture = path.join(root, 'fixtures', 'TestModel', 'bin', 'Debug', 'net9.0', 'TestModel.dll');
+    if (!fs.existsSync(fixture)) {
+        t.skip('fixture not built: dotnet build fixtures/TestModel');
+        return;
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const script = path.join(dir, 'query.linq');
+    fs.writeFileSync(script, [
+        '// settings live in the script',
+        `@assembly ${fixture}`,
+        '@namespace TestModel',
+        `@appsettings ${path.join(root, 'fixtures', 'TestModel', 'appsettings.json')}`,
+        '@service TestModel.ServiceRegistration.AddTestModel',
+        '@context TestModel.TestDbContext',
+        '@provider sqlite',
+        `@connection Data Source=${path.join(dir, 'directive.sqlite')}`,
+        'Db.Database.EnsureCreated();',
+        'var service = Services.GetRequiredService<CustomerService>();',
+        'System.IO.Path.GetFileName(service.DataSource) + " " + service.SharesContextWith(Db) + " " + Db.Customers.Count()',
+    ].join('\n'));
+
+    const fromDirectives = run([script]);
+    assert.equal(fromDirectives.code, 0, fromDirectives.err);
+    assert.equal(fromDirectives.out, 'directive.sqlite True 3\n');
+
+    const overridden = run([script, '--connection', `Data Source=${path.join(dir, 'option.sqlite')}`]);
+    assert.equal(overridden.out, 'option.sqlite True 3\n');
+});

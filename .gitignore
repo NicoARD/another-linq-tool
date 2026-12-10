@@ -1,6 +1,8 @@
 # .NET
 [Bb]in/
 [Oo]bj/
+*.nupkg
+artifacts/
 
 # Node / VS Code extension
 node_modules/

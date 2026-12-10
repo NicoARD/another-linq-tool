@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Like the runner, roll forward so scripts can load assemblies built for newer runtimes. -->
+    <RollForward>LatestMajor</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Not "linqrunner": that collides with the runner's LinqRunner.dll on case-insensitive file systems. -->
+    <AssemblyName>LinqRunner.Cli</AssemblyName>
+    <RootNamespace>LinqRunner.Cli</RootNamespace>
+    <Version>0.1.0</Version>
+
+    <!-- dotnet pack produces a .NET tool: dotnet tool install -g AnotherLinqTool.Cli -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>linqrunner</ToolCommandName>
+    <PackageId>AnotherLinqTool.Cli</PackageId>
+    <Description>Run C# query scripts (.linq, .csx) from the command line against your own assemblies, NuGet packages, services, and EF Core models.</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\runner\LinqRunner\LinqRunner.csproj" />
+    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
