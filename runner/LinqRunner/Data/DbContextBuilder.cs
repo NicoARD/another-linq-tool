@@ -12,6 +12,9 @@ public sealed class DbContextRequest
     public string? FactoryType { get; init; }        // optional custom factory type
     public string? FactoryMethod { get; init; }      // factory method name (default "Create")
     public string? EfCoreVersion { get; init; }      // optional profile override for provider resolution
+    /// <summary>Run the script inside a transaction on <c>Db</c> that is rolled back when it ends.</summary>
+    public bool Rollback { get; init; }
+
     public bool BypassQueryFilters { get; init; }    // when true, read queries ignore EF Core global query filters
 
     public bool IsConfigured =>

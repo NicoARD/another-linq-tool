@@ -184,6 +184,33 @@ test('--check compiles against the loaded settings without running the script', 
     assert.match(broken.err, /error CS0103/);
 });
 
+test('--rollback undoes what the script and the application services wrote', () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const header = `@project ${app}\n@host\n@namespace TestModel\n@context TestModel.TestDbContext\n`;
+    const runIn = (body, args = []) => {
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: header + body, encoding: 'utf8', cwd: dir });
+        return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n').trim(), err: result.stderr };
+    };
+
+    assert.equal(runIn('Db.Database.EnsureCreated(); Db.Customers.Count()').out, '3');
+
+    const added = runIn('Db.Customers.Add(new Customer { Name = "Temp", IsActive = true }); Db.SaveChanges(); Db.Customers.Count()', ['--rollback']);
+    assert.equal(added.code, 0, added.err);
+    assert.equal(added.out, '4');
+    assert.match(added.err, /rolled back/);
+    assert.equal(runIn('Db.Customers.Count()').out, '3');
+
+    // A script that fails part-way is rolled back too.
+    const failed = runIn('Db.Customers.Add(new Customer { Name = "Temp" }); Db.SaveChanges(); throw new Exception("boom");', ['--rollback']);
+    assert.equal(failed.code, 1);
+    assert.equal(runIn('Db.Customers.Count()').out, '3');
+
+    const noContext = run(['-', '--rollback'], '1');
+    assert.equal(noContext.code, 2);
+    assert.match(noContext.err, /Rollback needs a DbContext/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

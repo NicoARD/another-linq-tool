@@ -114,6 +114,7 @@ var dbRequest = new DbContextRequest
     FactoryMethod = factoryType is null ? directives.FactoryMethod : factoryMethod,
     EfCoreVersion = command.Single("ef-version") ?? directives.EfCoreVersion,
     BypassQueryFilters = command.Has("bypass-query-filters"),
+    Rollback = command.Has("rollback") && !describing,
 };
 
 // With --host the application reads its settings from its content root: the project's folder when a
@@ -197,6 +198,11 @@ var result = await ScriptExecutor.ExecuteAsync(
     cancellation.Token,
     servicesRequest: servicesRequest,
     compileOnly: command.Has("check") && !describing);
+
+if (dbRequest.Rollback && !command.Has("check") && result.Status is "success" or "runtimeError")
+{
+    Console.Error.WriteLine("rolled back: changes made through Db were not kept.");
+}
 
 if (command.Has("check") && !describing && result.Status == "success" && !command.Has("json"))
 {

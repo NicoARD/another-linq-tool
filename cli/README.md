@@ -56,6 +56,7 @@ linqrunner - [options]            Read the script from standard input.
 | `--check` | Load everything and compile the script, but do not run it. |
 | `--describe` | List what a script can use: `Db` and its sets, registered services, and public types. Needs no script. |
 | `--describe-type <name>` | Show the public members of the types matching a name. Repeatable. Needs no script. |
+| `--rollback` | Run inside a transaction on `Db` and roll it back at the end, so database changes are not kept. |
 | `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
 | `--sql` | Also print the SQL that EF Core ran (to standard error). |
 | `--json` | Print the full result as JSON instead of text. |
@@ -112,6 +113,12 @@ Db sets (ShopDbContext)
 ```
 
 `--describe-type OrderService` prints a type's constructors, properties, and methods. `--check` goes one step further for a finished script: it loads the assemblies, builds the services and the context, and compiles the script, then stops, so mistakes show up without any of the script's code running.
+
+## Trying code that writes
+
+`--rollback` opens a transaction on `Db` before the script runs and rolls it back when it ends, whether it succeeded or failed. The script, and any application service that shares the context, can insert, update, and delete, read the outcome back, and leave the database as it was.
+
+It covers that one context's connection. Work done through another `DbContext`, another connection, or outside the database (files, messages, HTTP calls) is not undone, and code that starts its own transaction on the same context will fail because one is already open. Leave the option off to keep the changes, for example when a script exists to add test data.
 
 ## Output
 

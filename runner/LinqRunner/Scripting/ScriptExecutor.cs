@@ -273,6 +273,22 @@ public static class ScriptExecutor
             };
         }
 
+        // With rollback, everything the script does through Db (and through services sharing that
+        // context) happens inside one transaction that is never committed.
+        object? transaction = null;
+        if (dbRequest.Rollback && !compileOnly)
+        {
+            try
+            {
+                transaction = BeginTransaction(dbContext, stateful);
+            }
+            catch (Exception ex)
+            {
+                if (!stateful) await DisposeAsync(dbContext, serviceHost);
+                return InfrastructureError($"Could not start the rollback transaction: {ex.InnerException?.Message ?? ex.Message}", ex, stopwatch);
+            }
+        }
+
         if (compileOnly)
         {
             // Everything a run needs has been built (assemblies, services, context) and the script
@@ -344,7 +360,47 @@ public static class ScriptExecutor
             Console.SetError(originalError);
             DumpSink.Current = null;
             ExecutionGate.Release();
+            Rollback(transaction);
             if (!stateful) await DisposeAsync(dbContext, serviceHost);
+        }
+    }
+
+    private static object BeginTransaction(object? dbContext, bool stateful)
+    {
+        if (stateful)
+        {
+            throw new InvalidOperationException("Rollback is not available in a stateful notebook.");
+        }
+
+        if (dbContext is null)
+        {
+            throw new InvalidOperationException("Rollback needs a DbContext: name one with @context.");
+        }
+
+        var database = dbContext.GetType().GetProperty("Database")!.GetValue(dbContext)!;
+        var begin = database.GetType().GetMethod("BeginTransaction", Type.EmptyTypes)
+            ?? throw new InvalidOperationException("This EF Core provider does not support transactions.");
+        return begin.Invoke(database, null)!;
+    }
+
+    private static void Rollback(object? transaction)
+    {
+        if (transaction is null)
+        {
+            return;
+        }
+
+        try
+        {
+            transaction.GetType().GetMethod("Rollback", Type.EmptyTypes)?.Invoke(transaction, null);
+        }
+        catch
+        {
+            // The script may have ended the transaction itself; disposing an uncommitted one also rolls back.
+        }
+        finally
+        {
+            (transaction as IDisposable)?.Dispose();
         }
     }
 
