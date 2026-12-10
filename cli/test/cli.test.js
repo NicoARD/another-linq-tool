@@ -72,6 +72,33 @@ test('usage mistakes exit 2 with a hint', () => {
     assert.match(run(['missing.linq']).err, /Script file not found: missing\.linq/);
 });
 
+test('--bypass-query-filters applies to the context the application registers', (t) => {
+    const fixtureDir = path.join(root, 'fixtures', 'TestModel');
+    const fixture = path.join(fixtureDir, 'bin', 'Debug', 'net9.0', 'TestModel.dll');
+    if (!fs.existsSync(fixture)) {
+        t.skip('fixture not built: dotnet build fixtures/TestModel');
+        return;
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const script = path.join(dir, 'notes.linq');
+    fs.writeFileSync(script, [
+        `@assembly ${fixture}`,
+        `@appsettings ${path.join(fixtureDir, 'appsettings.json')}`,
+        '@service TestModel.ServiceRegistration.AddTestModel',
+        '@context TestModel.TestDbContext',
+        'Db.Database.EnsureCreated();',
+        'Db.Notes.Count()',
+    ].join('\n'));
+
+    const filtered = spawnSync('dotnet', [cli, script], { encoding: 'utf8', cwd: dir });
+    assert.equal(filtered.status, 0, filtered.stderr);
+    assert.equal(filtered.stdout.trim(), '1');
+
+    const bypassed = spawnSync('dotnet', [cli, script, '--bypass-query-filters'], { encoding: 'utf8', cwd: dir });
+    assert.equal(bypassed.status, 0, bypassed.stderr);
+    assert.equal(bypassed.stdout.trim(), '2');
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

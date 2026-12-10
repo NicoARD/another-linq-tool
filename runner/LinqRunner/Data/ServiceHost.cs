@@ -93,6 +93,10 @@ public sealed class ServiceHost : IAsyncDisposable
         {
             AddContextOverride(services, add, descriptorType, dbRequest, loadedAssemblies);
         }
+        else if (dbRequest.IsConfigured && dbRequest.BypassQueryFilters)
+        {
+            BypassQueryFilters(services, descriptorType, dbRequest, loadedAssemblies);
+        }
 
         var build = RequireType("Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions", Di)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -117,13 +121,6 @@ public sealed class ServiceHost : IAsyncDisposable
         var contextType = DbContextBuilder.ResolveContextType(request, loadedAssemblies)
             ?? throw new InvalidOperationException(
                 $"DbContext type '{request.Context ?? request.FactoryType}' was not found in the configured assemblies.");
-
-        if (!OverridesContext(request) && request.BypassQueryFilters)
-        {
-            throw new InvalidOperationException(
-                "Bypassing query filters is not supported for a DbContext registered by the application's services. " +
-                "Select a provider on the profile or disable the option.");
-        }
 
         return Unwrap(() => Services.GetService(contextType))
             ?? throw new InvalidOperationException(
@@ -302,6 +299,64 @@ public sealed class ServiceHost : IAsyncDisposable
         var scopedDescriptor = descriptorType.GetConstructor([typeof(Type), typeof(Func<IServiceProvider, object>), lifetimeType])!
             .Invoke([contextType, factory, Enum.Parse(lifetimeType, "Scoped")]);
         add.Invoke(services, [scopedDescriptor]);
+    }
+
+    /// <summary>
+    /// Makes the application's own context ignore global query filters. The interceptor that does this
+    /// has to be part of the context's options, so the application's <c>DbContextOptions&lt;TContext&gt;</c>
+    /// registration is wrapped: resolve what the application registered, then add the interceptor.
+    /// </summary>
+    private static void BypassQueryFilters(
+        object services,
+        Type descriptorType,
+        DbContextRequest dbRequest,
+        IReadOnlyList<Assembly> loadedAssemblies)
+    {
+        var contextType = DbContextBuilder.ResolveContextType(dbRequest, loadedAssemblies)
+            ?? throw new InvalidOperationException(
+                $"DbContext type '{dbRequest.Context}' was not found in the configured assemblies.");
+        var optionsType = (UserAssemblyLoader.LoadByName("Microsoft.EntityFrameworkCore")
+                ?.GetType("Microsoft.EntityFrameworkCore.DbContextOptions`1")
+                ?? throw new InvalidOperationException("Could not locate DbContextOptions<> in the loaded EF Core."))
+            .MakeGenericType(contextType);
+
+        var index = -1;
+        object? original = null;
+        var position = 0;
+        foreach (var descriptor in (System.Collections.IEnumerable)services)
+        {
+            if (Equals(descriptorType.GetProperty("ServiceType")!.GetValue(descriptor), optionsType)
+                && descriptorType.GetProperty("IsKeyedService")?.GetValue(descriptor) is not true)
+            {
+                index = position;
+                original = descriptor;
+            }
+
+            position++;
+        }
+
+        if (original is null)
+        {
+            throw new InvalidOperationException(
+                $"Query filters cannot be bypassed for '{contextType.Name}': the application's services do not register " +
+                $"DbContextOptions<{contextType.Name}> (AddDbContext does). A context that configures itself in OnConfiguring " +
+                "has no options to extend; set a provider and connection, or call IgnoreQueryFilters() in the query.");
+        }
+
+        var instance = descriptorType.GetProperty("ImplementationInstance")!.GetValue(original);
+        var implementationFactory = (Func<IServiceProvider, object>?)descriptorType.GetProperty("ImplementationFactory")!.GetValue(original);
+        if (instance is null && implementationFactory is null)
+        {
+            throw new InvalidOperationException(
+                $"Query filters cannot be bypassed for '{contextType.Name}': its options are registered in a form that cannot be extended.");
+        }
+
+        Func<IServiceProvider, object> factory = provider =>
+            DbContextBuilder.WithQueryFilterBypass(instance ?? implementationFactory!(provider), contextType);
+        var lifetime = descriptorType.GetProperty("Lifetime")!.GetValue(original)!;
+        var replacement = descriptorType.GetConstructor([typeof(Type), typeof(Func<IServiceProvider, object>), lifetime.GetType()])!
+            .Invoke([optionsType, factory, lifetime]);
+        typeof(IList<>).MakeGenericType(descriptorType).GetProperty("Item")!.SetValue(services, replacement, [index]);
     }
 
     // Constructors are selected by exact signature: the keyed-service overloads also accept these arguments.

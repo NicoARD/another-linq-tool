@@ -98,6 +98,21 @@ public static class DbContextBuilder
         return optionsProperty.GetValue(builder)!;
     }
 
+    /// <summary>Returns a copy of the application's own <c>DbContextOptions&lt;TContext&gt;</c> whose read
+    /// queries ignore global query filters. Everything else the application configured is kept.</summary>
+    public static object WithQueryFilterBypass(object options, Type contextType)
+    {
+        var efCore = RequireAssembly("Microsoft.EntityFrameworkCore");
+        var builderType = ResolveEfType(efCore, "Microsoft.EntityFrameworkCore.DbContextOptionsBuilder`1").MakeGenericType(contextType);
+        var constructor = builderType.GetConstructors()
+            .FirstOrDefault(ctor => ctor.GetParameters() is [var parameter] && parameter.ParameterType.IsInstanceOfType(options))
+            ?? throw new InvalidOperationException($"Cannot extend the options registered for '{contextType.Name}'.");
+        var builder = constructor.Invoke([options]);
+        QueryFilterBypass.Apply(builder, efCore);
+        return builderType.GetProperty("Options", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!
+            .GetValue(builder)!;
+    }
+
     private static void ApplyProvider(object optionsBuilder, DbContextRequest request)
     {
         var provider = (request.Provider ?? string.Empty).ToLowerInvariant();

@@ -47,7 +47,7 @@ linqrunner - [options]            Read the script from standard input.
 | `--connection <string>` | Connection string for the provider. |
 | `--factory <Type.Method>` | Custom `DbContext` factory method. |
 | `--ef-version <version>` | EF Core version, when the provider must be restored. |
-| `--bypass-query-filters` | Ignore EF Core global query filters for reads. |
+| `--bypass-query-filters` | Ignore EF Core global query filters for reads. Works for a context built from `--provider` and for one the application registers with `AddDbContext`; not with `--factory`. |
 | `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
 | `--sql` | Also print the SQL that EF Core ran (to standard error). |
 | `--json` | Print the full result as JSON instead of text. |

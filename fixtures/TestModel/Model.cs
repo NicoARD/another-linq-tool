@@ -14,6 +14,14 @@ public class Product
     public decimal Price { get; set; }
 }
 
+/// <summary>Soft-deleted through a global query filter, to exercise filter bypass.</summary>
+public class Note
+{
+    public int Id { get; set; }
+    public string Text { get; set; } = "";
+    public bool IsDeleted { get; set; }
+}
+
 /// <summary>Stand-in for an application's data surface until the EF Core DbContext step (next milestone).</summary>
 public static class SampleData
 {
