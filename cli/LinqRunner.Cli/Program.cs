@@ -36,6 +36,17 @@ if (command.Has("version"))
     return ExitSuccess;
 }
 
+var formatName = (command.Has("json") ? "json" : command.Single("format") ?? Environment.GetEnvironmentVariable("LINQRUNNER_FORMAT") ?? "text").ToLowerInvariant();
+if (formatName == "md")
+{
+    formatName = "markdown";
+}
+
+if (formatName is not ("text" or "markdown" or "csv" or "json"))
+{
+    return Fail($"Unknown format '{formatName}'. Use text, markdown, csv, or json.");
+}
+
 var describing = command.Has("describe") || command.Has("describe-type");
 if (command.Script is null && !describing)
 {
@@ -204,12 +215,12 @@ if (dbRequest.Rollback && !command.Has("check") && result.Status is "success" or
     Console.Error.WriteLine("rolled back: changes made through Db were not kept.");
 }
 
-if (command.Has("check") && !describing && result.Status == "success" && !command.Has("json"))
+if (command.Has("check") && !describing && result.Status == "success" && formatName != "json")
 {
     Console.WriteLine("ok: the settings load and the script compiles. It was not run.");
 }
 
-if (command.Has("json"))
+if (formatName == "json")
 {
     Console.WriteLine(JsonConvert.SerializeObject(result, new JsonSerializerSettings
     {
@@ -220,7 +231,9 @@ if (command.Has("json"))
 }
 else
 {
-    ResultRenderer.Render(result, scriptName, command.Has("sql"), command.Has("verbose"), Console.Out, Console.Error);
+    // --describe prints prose of its own, so it is not reformatted.
+    var outputFormat = describing ? OutputFormat.Text : Enum.Parse<OutputFormat>(formatName, ignoreCase: true);
+    ResultRenderer.Render(result, scriptName, command.Has("sql"), command.Has("verbose"), Console.Out, Console.Error, outputFormat);
 }
 
 return result.Status switch

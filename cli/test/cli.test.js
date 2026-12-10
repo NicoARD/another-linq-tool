@@ -211,6 +211,26 @@ test('--rollback undoes what the script and the application services wrote', () 
     assert.match(noContext.err, /Rollback needs a DbContext/);
 });
 
+test('--format markdown and csv render tables, objects and labels', () => {
+    const script = 'Console.WriteLine("note");\nnew { A = 1, B = "x|y" }.Dump("one");\nnew[] { new { Name = "Ada", Note = "a,b" }, new { Name = "Bo", Note = "c" } }';
+    const markdown = run(['-', '--format', 'markdown'], script);
+    assert.equal(markdown.code, 0, markdown.err);
+    assert.equal(markdown.out, [
+        '```text', 'note', '```', '',
+        '**one**', '',
+        '| Property | Value |', '| --- | --- |', '| A | 1 |', '| B | x\\|y |', '',
+        '| Name | Note |', '| --- | --- |', '| Ada | a,b |', '| Bo | c |', '',
+        '_2 rows_', '',
+    ].join('\n'));
+
+    const csv = run(['-', '--format', 'csv'], 'new[] { new { Name = "Ada", Note = "a,b" }, new { Name = "Bo", Note = "c" } }');
+    assert.equal(csv.out, 'Name,Note\nAda,"a,b"\nBo,c\n');
+
+    const unknown = run(['-', '--format', 'yaml'], '1');
+    assert.equal(unknown.code, 2);
+    assert.match(unknown.err, /Unknown format 'yaml'/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

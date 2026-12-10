@@ -2,19 +2,45 @@ using LinqRunner.Results;
 
 namespace LinqRunner.Cli;
 
-/// <summary>Writes an execution result as plain text: values to stdout, problems to stderr.</summary>
+/// <summary>How values are written to standard output.</summary>
+internal enum OutputFormat
+{
+    Text,
+    Markdown,
+    Csv,
+}
+
+/// <summary>Writes an execution result: values to stdout in the chosen format, problems to stderr.</summary>
 internal static class ResultRenderer
 {
+    [ThreadStatic]
+    private static OutputFormat format;
+
     private const int MaxCellWidth = 60;
 
-    public static void Render(ExecuteResult result, string scriptName, bool showSql, bool verbose, TextWriter output, TextWriter error)
+    public static void Render(ExecuteResult result, string scriptName, bool showSql, bool verbose, TextWriter output, TextWriter error, OutputFormat outputFormat = OutputFormat.Text)
     {
+        format = outputFormat;
         if (!string.IsNullOrEmpty(result.Output))
         {
-            output.Write(result.Output);
+            // Console output is free text: fence it in Markdown so its layout survives, and keep it out
+            // of CSV, where it would not parse.
+            var console = format == OutputFormat.Csv ? error : output;
+            if (format == OutputFormat.Markdown)
+            {
+                console.WriteLine("```text");
+            }
+
+            console.Write(result.Output);
             if (!result.Output.EndsWith('\n'))
             {
-                output.WriteLine();
+                console.WriteLine();
+            }
+
+            if (format == OutputFormat.Markdown)
+            {
+                console.WriteLine("```");
+                console.WriteLine();
             }
 
             if (result.OutputTruncated == true)
@@ -27,7 +53,12 @@ internal static class ResultRenderer
         {
             if (!string.IsNullOrEmpty(dump.Label))
             {
-                output.WriteLine($"{dump.Label}:");
+                output.WriteLine(format switch
+                {
+                    OutputFormat.Markdown => $"**{dump.Label}**{Environment.NewLine}",
+                    OutputFormat.Csv => $"# {dump.Label}",
+                    _ => $"{dump.Label}:",
+                });
             }
 
             WriteNode(dump.Value, output);
@@ -97,6 +128,12 @@ internal static class ResultRenderer
             case "table":
                 WriteTable(node, output);
                 break;
+            case "object" when format != OutputFormat.Text:
+                WriteGrid(
+                    ["Property", "Value"],
+                    (node.Properties ?? []).Select(property => (IReadOnlyList<string>)[property.Name, property.Value ?? "null"]).ToList(),
+                    output);
+                break;
             case "object":
                 var properties = node.Properties ?? [];
                 var width = properties.Count == 0 ? 0 : properties.Max(property => property.Name.Length);
@@ -118,6 +155,21 @@ internal static class ResultRenderer
     private static void WriteTable(ResultNode node, TextWriter output)
     {
         var columns = node.Columns ?? [];
+        if (format != OutputFormat.Text)
+        {
+            var cells = (node.Rows ?? []).Select(row => (IReadOnlyList<string>)row.Select(cell => cell ?? "null").ToList()).ToList();
+            WriteGrid(columns, cells, output);
+            if (format == OutputFormat.Markdown)
+            {
+                output.WriteLine();
+                output.WriteLine(node.Truncated == true
+                    ? $"_First {cells.Count} rows shown; raise --limit to see more._"
+                    : $"_{cells.Count} {(cells.Count == 1 ? "row" : "rows")}_");
+            }
+
+            return;
+        }
+
         var rows = (node.Rows ?? [])
             .Select(row => row.Select(cell => Clip(Flatten(cell ?? "null"))).ToList())
             .ToList();
@@ -140,6 +192,36 @@ internal static class ResultRenderer
         output.WriteLine(node.Truncated == true
             ? $"(first {rows.Count} rows shown; raise --limit to see more)"
             : $"({rows.Count} {(rows.Count == 1 ? "row" : "rows")})");
+    }
+
+    private static void WriteGrid(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows, TextWriter output)
+    {
+        if (format == OutputFormat.Csv)
+        {
+            static string Field(string value) =>
+                value.IndexOfAny([',', '"', '\n', '\r']) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+            output.WriteLine(string.Join(",", columns.Select(Field)));
+            foreach (var row in rows)
+            {
+                output.WriteLine(string.Join(",", row.Select(Field)));
+            }
+
+            return;
+        }
+
+        // A pipe or a line break inside a cell would end the cell or the row.
+        static string Cell(string value) => value.ReplaceLineEndings("<br>").Replace("|", "\\|");
+        if (columns.Count == 0)
+        {
+            return;
+        }
+
+        output.WriteLine("| " + string.Join(" | ", columns.Select(Cell)) + " |");
+        output.WriteLine("|" + string.Concat(columns.Select(_ => " --- |")));
+        foreach (var row in rows)
+        {
+            output.WriteLine("| " + string.Join(" | ", row.Select(Cell)) + " |");
+        }
     }
 
     private static string Flatten(string text) => text.ReplaceLineEndings(" ");

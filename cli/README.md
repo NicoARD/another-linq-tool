@@ -59,7 +59,8 @@ linqrunner - [options]            Read the script from standard input.
 | `--rollback` | Run inside a transaction on `Db` and roll it back at the end, so database changes are not kept. |
 | `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
 | `--sql` | Also print the SQL that EF Core ran (to standard error). |
-| `--json` | Print the full result as JSON instead of text. |
+| `--format <name>` | Output format: `text` (default), `markdown`, `csv`, or `json`. The `LINQRUNNER_FORMAT` environment variable sets the default. |
+| `--json` | Same as `--format json`. |
 | `-v`, `--verbose` | Print stack traces and timing. |
 | `-h`, `--help` | Show help. |
 | `--version` | Show the version. |
@@ -125,6 +126,8 @@ It covers that one context's connection. Work done through another `DbContext`, 
 By default the script's console output is printed first, then each `Dump()` call (with its label), then the value of the final expression. Sequences print as tables, objects as `Name : value` lines, and everything else as text. All of that goes to standard output.
 
 Warnings, compile errors (as `file(line,column): error CS…`), exceptions, and `--sql` output go to standard error, so piping standard output gives you only the data.
+
+`--format markdown` prints sequences and objects as Markdown tables, `Dump()` labels in bold, and console output in a code block, ready to paste into a chat, an issue, or a document. `--format csv` prints sequences as CSV with no row count, for a spreadsheet or another program; console output moves to standard error so the CSV stays clean.
 
 `--json` replaces the text with the complete result object the extension receives: value, dumps, diagnostics, error, console output, and SQL. Use it when another program consumes the result.
 
