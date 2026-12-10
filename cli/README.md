@@ -53,6 +53,9 @@ linqrunner - [options]            Read the script from standard input.
 | `--factory <Type.Method>` | Custom `DbContext` factory method. |
 | `--ef-version <version>` | EF Core version, when the provider must be restored. |
 | `--bypass-query-filters` | Ignore EF Core global query filters for reads. Works for a context built from `--provider` and for one the application registers with `AddDbContext`; not with `--factory`. |
+| `--check` | Load everything and compile the script, but do not run it. |
+| `--describe` | List what a script can use: `Db` and its sets, registered services, and public types. Needs no script. |
+| `--describe-type <name>` | Show the public members of the types matching a name. Repeatable. Needs no script. |
 | `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
 | `--sql` | Also print the SQL that EF Core ran (to standard error). |
 | `--json` | Print the full result as JSON instead of text. |
@@ -92,6 +95,23 @@ The directives are `@project`, `@host`, `@environment`, `@assembly`, `@package`,
 - Options add to the repeatable directives and override the single-value ones, so `--connection` can point a script at another database without editing it.
 - `@profile` is ignored with a warning: saved profiles and their stored connection strings exist only in VS Code.
 - `@framework` cannot change the runtime of a process that is already running, so a mismatch is a warning. The tool runs on the newest installed .NET runtime.
+
+## Looking before running
+
+`--describe` answers "what can a script use here?" from the same settings a script would run with, given as options or taken from a script's directives (the script itself is not run):
+
+```text
+> linqrunner --describe --project src/Shop.Api --host --context Shop.Data.ShopDbContext
+Globals
+  Db        Shop.Data.ShopDbContext
+  Services  IServiceProvider (scoped)
+
+Db sets (ShopDbContext)
+  Db.Orders  (Order)  Id: int, Total: decimal, Status: OrderStatus
+...
+```
+
+`--describe-type OrderService` prints a type's constructors, properties, and methods. `--check` goes one step further for a finished script: it loads the assemblies, builds the services and the context, and compiles the script, then stops, so mistakes show up without any of the script's code running.
 
 ## Output
 

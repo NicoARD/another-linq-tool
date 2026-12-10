@@ -183,6 +183,7 @@ public sealed partial class ServiceHost
             }
 
             ApplyDatabaseSettings(services, add, descriptorType, dbRequest, loadedAssemblies);
+            Record(services, descriptorType);
         });
     }
 

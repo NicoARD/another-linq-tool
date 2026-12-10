@@ -36,7 +36,8 @@ if (command.Has("version"))
     return ExitSuccess;
 }
 
-if (command.Script is null)
+var describing = command.Has("describe") || command.Has("describe-type");
+if (command.Script is null && !describing)
 {
     return Fail("No script given.");
 }
@@ -48,7 +49,14 @@ if (command.Single("limit") is { } limit && (!int.TryParse(limit, out rowLimit) 
 }
 
 string source, scriptName, baseDirectory;
-if (command.Script == "-")
+if (command.Script is null)
+{
+    // --describe with settings given as options only.
+    source = string.Empty;
+    scriptName = "<describe>";
+    baseDirectory = Environment.CurrentDirectory;
+}
+else if (command.Script == "-")
 {
     source = await Console.In.ReadToEndAsync();
     scriptName = "<stdin>";
@@ -165,15 +173,35 @@ Console.CancelKeyPress += (_, e) =>
     _ = Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(_ => Environment.Exit(ExitCancelled));
 };
 
+// --describe runs a script of its own in place of the user's, so it reports exactly what a script
+// with these settings can see. The user's script supplies only its directives.
+var scriptSource = directives.Source;
+if (describing)
+{
+    static string Literal(string value) => "@\"" + value.Replace("\"", "\"\"") + "\"";
+    IEnumerable<string?> subjects = [.. command.Has("describe") ? new string?[] { null } : [], .. command.All("describe-type")];
+    scriptSource = string.Join("\nSystem.Console.WriteLine();\n", subjects.Select(name =>
+        "System.Console.WriteLine(LinqRunner.Introspection.Describer.Describe(" +
+        $"new string[] {{ {string.Join(", ", assemblyPaths.Select(Literal))} }}, " +
+        $"{(name is null ? "null" : Literal(name))}, " +
+        $"{(dbRequest.IsConfigured ? "Db" : "null")}, {(servicesRequest.IsConfigured ? "Services" : "null")}));"));
+}
+
 var result = await ScriptExecutor.ExecuteAsync(
-    directives.Source,
+    scriptSource,
     rowLimit,
     assemblyPaths,
     command.All("import"),
     [.. directives.Packages, .. command.All("package")],
     dbRequest,
     cancellation.Token,
-    servicesRequest: servicesRequest);
+    servicesRequest: servicesRequest,
+    compileOnly: command.Has("check") && !describing);
+
+if (command.Has("check") && !describing && result.Status == "success" && !command.Has("json"))
+{
+    Console.WriteLine("ok: the settings load and the script compiles. It was not run.");
+}
 
 if (command.Has("json"))
 {

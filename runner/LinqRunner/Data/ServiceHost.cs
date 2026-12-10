@@ -56,6 +56,33 @@ public sealed partial class ServiceHost : IAsyncDisposable
         Services = services;
     }
 
+    /// <summary>One registration of the most recently built container, for <c>--describe</c>.</summary>
+    public sealed record RegisteredService(Type ServiceType, string Lifetime, Type? ImplementationType);
+
+    /// <summary>What the most recently built container registers. A provider cannot list its services,
+    /// so the collection is recorded just before it is built.</summary>
+    public static IReadOnlyList<RegisteredService> RegisteredServices { get; private set; } = [];
+
+    private static void Record(object services, Type descriptorType)
+    {
+        var serviceType = descriptorType.GetProperty("ServiceType")!;
+        var lifetime = descriptorType.GetProperty("Lifetime")!;
+        var keyed = descriptorType.GetProperty("IsKeyedService");
+        var implementationType = descriptorType.GetProperty("ImplementationType")!;
+        var implementationInstance = descriptorType.GetProperty("ImplementationInstance")!;
+        var recorded = new List<RegisteredService>();
+        foreach (var descriptor in (System.Collections.IEnumerable)services)
+        {
+            var isKeyed = keyed?.GetValue(descriptor) is true;
+            recorded.Add(new RegisteredService(
+                (Type)serviceType.GetValue(descriptor)!,
+                lifetime.GetValue(descriptor)!.ToString()!,
+                isKeyed ? null : (Type?)implementationType.GetValue(descriptor) ?? implementationInstance.GetValue(descriptor)?.GetType()));
+        }
+
+        RegisteredServices = recorded;
+    }
+
     /// <summary>The scoped provider scripts see as <c>Services</c>; one scope per execution or notebook.</summary>
     public IServiceProvider Services { get; }
 
@@ -109,6 +136,7 @@ public sealed partial class ServiceHost : IAsyncDisposable
         }
 
         ApplyDatabaseSettings(services, add, descriptorType, dbRequest, loadedAssemblies);
+        Record(services, descriptorType);
 
         var build = RequireType("Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions", Di)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)

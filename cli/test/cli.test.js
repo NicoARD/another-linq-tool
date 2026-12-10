@@ -153,6 +153,37 @@ test('@host explains itself when no referenced assembly is an application', () =
     assert.match(result.err, /none of the referenced assemblies has an entry point/);
 });
 
+test('--describe lists globals, sets, services and types; --describe-type lists members', () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const overview = run(['--describe', '--project', app, '--host', '--context', 'TestModel.TestDbContext']);
+    assert.equal(overview.code, 0, overview.err);
+    assert.match(overview.out, /Db\s+TestModel\.TestDbContext/);
+    assert.match(overview.out, /Db\.Customers\s+\(Customer\)\s+Id: int, Name: string, IsActive: bool/);
+    assert.match(overview.out, /Scoped\s+GreetCustomerHandler/);
+    assert.match(overview.out, /TestApp: GreetCustomer, GreetCustomerHandler, StartupMarker/);
+
+    const members = run(['--project', app, '--describe-type', 'GreetCustomerHandler']);
+    assert.equal(members.code, 0, members.err);
+    assert.match(members.out, /class TestApp\.GreetCustomerHandler/);
+    assert.match(members.out, /string Handle\(GreetCustomer request\)/);
+
+    const none = run(['--project', app, '--describe-type', 'NoSuchThing']);
+    assert.match(none.out, /No public type matches 'NoSuchThing'/);
+});
+
+test('--check compiles against the loaded settings without running the script', () => {
+    const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-')), 'ran.txt');
+    const script = `System.IO.File.WriteAllText(@"${marker}", "ran");`;
+    const ok = run(['-', '--check'], script);
+    assert.equal(ok.code, 0, ok.err);
+    assert.match(ok.out, /^ok: /);
+    assert.equal(fs.existsSync(marker), false);
+
+    const broken = run(['-', '--check'], 'Nope.Thing()');
+    assert.equal(broken.code, 1);
+    assert.match(broken.err, /error CS0103/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

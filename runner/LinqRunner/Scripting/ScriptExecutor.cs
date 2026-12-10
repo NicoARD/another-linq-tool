@@ -48,7 +48,8 @@ public static class ScriptExecutor
         int debugSourceOffset = 0,
         string? debugSourceChecksum = null,
         bool stateful = false,
-        ServicesRequest? servicesRequest = null)
+        ServicesRequest? servicesRequest = null,
+        bool compileOnly = false)
     {
         servicesRequest ??= new ServicesRequest();
         var stopwatch = Stopwatch.StartNew();
@@ -268,6 +269,19 @@ public static class ScriptExecutor
             {
                 Status = "compileError",
                 Diagnostics = Map(diagnostics),
+                ElapsedMs = stopwatch.ElapsedMilliseconds,
+            };
+        }
+
+        if (compileOnly)
+        {
+            // Everything a run needs has been built (assemblies, services, context) and the script
+            // compiles against it. Stop before any of the script's own code runs.
+            if (!stateful) await DisposeAsync(dbContext, serviceHost);
+            return new ExecuteResult
+            {
+                Status = "success",
+                Diagnostics = Map(diagnostics, warningsOnly: true),
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
             };
         }
