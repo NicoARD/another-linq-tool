@@ -1,150 +1,125 @@
 ---
 name: linqrunner
-description: Run C# snippets against a .NET project's real built code with the `linqrunner` command, instead of creating a throwaway console project, a scratch unit test, or a temporary endpoint. Use this whenever you want to call a method or service from a .NET solution to see what it actually returns, check behaviour after a change, reproduce a bug, query the application's database through its EF Core DbContext, inspect generated SQL, resolve a service from the app's dependency injection container, or try a NuGet package or a piece of C#. Reach for it any time the next step would otherwise be "let me write a quick test program", and whenever the user asks to run, try, poke at, or verify part of a C# project, or mentions `.linq` scripts or linqrunner.
+description: Run C# against a .NET project's real code with the `linqrunner` command, treating the codebase as a set of utilities you can call. Use this in any .NET repository whenever you would otherwise write a throwaway console app, scratch unit test, temporary endpoint, or a quick Python script - to call a method, handler, or service and see what it returns; verify a change; reproduce a bug; query or inspect the database through the app's EF Core DbContext; see generated SQL; add or reset test data; try a NuGet package; or do a one-off calculation or data fix-up. Also use it when the user asks to run, try, check, poke at, seed, or verify part of a C# project, or mentions `.linq` scripts or linqrunner.
 ---
 
 # linqrunner
 
-`linqrunner` runs a C# script against a project's compiled assemblies. A script is a few lines of C# with some `@directive` lines on top saying which DLLs, services, and database to load. That makes it the quickest honest way to find out what code does: you call the real method with real inputs and read the result, without adding a project, a test, or an endpoint that someone later has to delete.
+`linqrunner` runs a short C# script inside the user's application: it builds the project, starts the app's own dependency injection container and configuration without starting the app, and hands the script two globals, `Services` and `Db`. Whatever the codebase can do, a few lines can call, with real inputs and real data. Nothing is added to the repository and nothing needs cleaning up.
 
-Use it to learn or confirm something. It does not replace the project's test suite: when a behaviour should stay verified, write a real test too.
+Use it to find out or to do something once. When a behaviour should stay verified, also write a real test.
 
-## Before the first run
+## Set up once per repository
 
-Check the tool is there:
+1. Check the tool: `linqrunner --version`. If it is missing, tell the user: it is a `dotnet tool` built from the AnotherLinqTool repository (see that repository's `cli/README.md`) and is not on NuGet.org. Ask before falling back to temporary code.
+2. Look for `.linqrunner/default.linq` at the repository root. If it exists, the settings are already there: skip to step 4.
+3. Otherwise write it. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
 
-```
-linqrunner --version
-```
+   ```csharp
+   // .linqrunner/default.linq
+   @project src/Shop.Api
+   @host
+   @context Shop.Data.ShopDbContext
+   @namespace Shop.Orders
+   ```
 
-If the command is not found, tell the user. It is a `dotnet tool` built from the AnotherLinqTool repository (`dotnet pack cli/LinqRunner.Cli -c Release -o artifacts`, then `dotnet tool install --global AnotherLinqTool.Cli --add-source artifacts`) and is not on NuGet.org, so you cannot install it without that repository. Ask before falling back to temporary code.
+   Paths are relative to the repository root. Tell the user you created this file, in one line; it is theirs to commit or ignore.
+4. Confirm it loads and see what is available: `linqrunner --describe`.
 
-## The loop
+Every script run from inside the repository now uses these settings. This is what makes later runs quick and keeps mistakes out: the paths, the context name, and the build are decided once.
 
-1. **Build the project** you want to exercise (`dotnet build path/to/Project.csproj`). Scripts run against the compiled DLL, so an edit to the project's source has no effect until you build again. A stale DLL is the most common reason a script "doesn't see" a change. If the DLL is already newer than the sources, the build can be skipped.
-2. **Find the output DLL**, normally `bin/Debug/<tfm>/<ProjectName>.dll` beside the csproj. Reference the project that owns the composition root or the code under test; its dependencies in the same folder (other projects, NuGet packages) are picked up automatically.
-3. **Write the script and run it.** For a one-off check, pipe it in so no file is left behind. For something worth rerunning, save a `.linq` file.
-4. **Read the result**, fix the script or the code, repeat.
+What the lines mean:
 
-One-off, from bash:
+- `@project <csproj or folder> [dotnet build arguments]` builds the project on every run (incremental, well under a second when nothing changed) and references its output, so a script never sees a stale build. Add `-c Release` or `-f net9.0` after the path when the default is not the one you want. The very first build of a session can take ten seconds or more while the build server starts.
+- `@host` runs the app's `Program.cs` just far enough to build its services, the way `dotnet ef` does. The web server, background services, and code after `Build()` do not run. Configuration is the app's own: appsettings for the environment, environment variables, user secrets. The environment is `Development` unless `@environment <name>` says otherwise.
+- `@context <type>` exposes that `DbContext` as `Db`, from the same scope as `Services`, so handlers and the script share one instance.
+- `@namespace <Namespace>` is a `using` for every script. Add one line for each namespace you expect to use often.
 
-```bash
-linqrunner - <<'EOF'
-@assembly src/Shop.Api/bin/Debug/net9.0/Shop.Api.dll
-@namespace Shop.Pricing
+With `@host` the application runs from the project's folder, as it does under `dotnet run`, whatever folder you run `linqrunner` from. A relative path in its settings (`Data Source=app.db`) is therefore the same file the application itself uses.
 
-new DiscountCalculator().Apply(total: 120m, code: "SPRING10")
-EOF
-```
+A class library with no `Program.cs` needs only `@project`. If `@host` reports that the app builds no host or fails during startup, drop it and name the registration methods instead: `@service Shop.Infrastructure.DependencyInjection.AddInfrastructure` plus `@appsettings src/Shop.Api/appsettings.json`.
 
-From PowerShell, use a single-quoted here-string: `@' ... '@ | linqrunner -`.
+## The routine
 
-Options go after the `-`: `linqrunner - --sql <<'EOF'`.
+1. **Look names up, do not guess them.** `linqrunner --describe` lists the `Db` sets with their columns, the app's registered services, and the public types by namespace. `linqrunner --describe-type OrderService` prints a type's constructors, properties, and method signatures. One lookup is cheaper than a failed run.
+2. **Write the script and pipe it in**, so no file is left behind:
 
-With a piped script, relative paths in directives resolve from the current directory. In a saved file they resolve from the file's folder, so the file keeps working wherever it is run from.
+   ```bash
+   linqrunner - --format markdown <<'EOF'
+   var handler = Services.GetRequiredService<CancelOrderHandler>();
+   await handler.Handle(new CancelOrder(OrderId: 42), default)
+   EOF
+   ```
 
-The application's code runs with your shell's current directory as its own. A relative path inside its configuration (`Data Source=app.db`, a log folder) therefore lands wherever you run from: run from the folder the app normally starts in to reach its files, or from a scratch folder to stay away from them.
+   In PowerShell: `@' ... '@ | linqrunner - --format markdown`. Options go after the `-`.
+3. **Read the outcome.** Exit code 0: the result is on standard output. 1: the script failed, with a compile error (`<stdin>(line,col): error CS…`) or an exception on standard error; fix the script, or you have found the bug. 2: setup failed (a path, a build error, a service that would not load); fix the settings. Add `-v` for stack traces.
+4. **Show the user** what you ran and what came back (see "Showing results").
+
+Each run takes a few seconds, most of it the application starting. Put related questions in one script with several `Dump()` calls instead of running one script per question.
+
+Results go to standard output. Everything else goes to standard error: errors, warnings, `--sql` output, and the `rolled back` notice. Capture both (`2>&1`) when you need the SQL.
 
 ## Writing a script
 
-Directives come first, one per line, before any C#. Everything after is ordinary C# script: top-level statements, `await` anywhere, local functions, and your own `record`/`class` declarations.
+A script is ordinary C#: top-level statements, `await` anywhere, local functions, your own `record` and `class` declarations.
 
-**The last line decides what is shown.** An expression with no trailing semicolon is the result. Sequences print as a table, objects as `Name : value` lines. End with a semicolon and nothing is shown.
+- **The last line decides what is shown.** An expression with no semicolon is the result: sequences become a table, objects a property list. End with a semicolon and nothing is shown.
+- **`Dump()` shows values along the way.** It works on anything, takes an optional label, and returns its input: `orders.Dump("before").Where(...)`.
+- **Project to what matters.** `Select(o => new { o.Id, o.Total, o.Status })` answers the question; a whole entity graph buries it.
+- Already imported: `System`, `System.Linq`, `System.Collections.Generic`, `System.Threading.Tasks`, `System.Text`, plus `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Configuration` with `Services`, and `Microsoft.EntityFrameworkCore` with `Db`. Add others with `@namespace` lines at the top of the script.
+- Only `public` types and members are visible. Reach `internal` code through a public caller or reflection.
+- Directives at the top of a script add to the profile (`@namespace`, `@package`) or replace a single value (`@connection`, `@environment`).
 
-```csharp
-var orders = LoadOrders();
-orders.Where(o => o.Total > 100).Select(o => new { o.Id, o.Total })
-```
+## Recipes
 
-**`Dump()` shows intermediate values.** It works on anything, takes an optional label, and returns its input, so it can sit in the middle of a chain: `query.Dump("before filter").Where(...)`. `Console.WriteLine` works too. Prefer projecting to an anonymous type with the few properties you care about; dumping a whole entity graph buries the answer.
+**Call a method or a handler.** Resolve it from `Services` so it gets its real dependencies; construct it by hand only when it has none. Pass the same request object the application would.
 
-Already imported: `System`, `System.Linq`, `System.Collections.Generic`, `System.Threading.Tasks`, `System.Text`. Add others with `@namespace`.
+**See what a query does.** End with the query and add `--sql` to print the SQL EF Core ran. To see SQL without running it, end with `query.ToQueryString()`. `--bypass-query-filters` ignores global filters such as soft delete or tenant for every query in the script; `.IgnoreQueryFilters()` does it for one query.
 
-Scripts are a separate assembly, so they see only the project's `public` types and members. To reach something `internal` or `private`, go through a public caller or use reflection.
+**Try code that writes.** Add `--rollback`: the script runs inside a transaction on `Db` that is undone at the end, so you can run the handler, read the rows back in the same script to show the effect, and leave the database as it was. It covers that one context's connection only, not other contexts, files, messages, or HTTP calls. After `SaveChanges`, call `Db.ChangeTracker.Clear()` before reading back, so you see what the database holds and not the objects already in memory. The run ends with `rolled back: changes made through Db were not kept.` on standard error.
 
-### Directives
+**Add test data.** The same kind of script, without `--rollback`. Build the entities, `Db.AddRange(...)`, `await Db.SaveChangesAsync()`, and end by reading back what was inserted. Prefer the application's own factories and services over hand-built rows, so the data is valid the way the app would have made it. Make it safe to run twice (check before inserting).
 
-| Directive | Meaning |
-| --- | --- |
-| `@assembly <path>` | Load a DLL. Repeatable. |
-| `@namespace <Namespace>` | Add a `using`. Repeatable. |
-| `@package <id>[@version]` | Restore and reference a NuGet package. Repeatable. |
-| `@appsettings <path>` | Load a configuration JSON file; later files override earlier ones. Repeatable. |
-| `@service <Namespace.Type.Method>` | Run a service registration method. Repeatable. |
-| `@context <Namespace.Type>` | The EF Core `DbContext` type to expose as `Db`. |
-| `@provider <sqlite\|sqlserver>` | Database provider for `Db`. |
-| `@connection <connection string>` | Connection string for `Db`. |
-| `@factory <Namespace.Type.Method>` | A method that builds the `DbContext`, when its constructor is unusual. |
+**Check a change.** Run the script, make the edit, run the same script again, and compare. `@project` rebuilds in between, and a build error is reported as a setup failure with the compiler's message.
 
-Every directive has a command-line option that adds to it or overrides it (`linqrunner --help` lists them). `--connection` is the useful one: it points a script at a database without putting the connection string in the file.
+**Compute or fix something up, where you might have used Python.** In a .NET repository, prefer this: the project's own types, parsers, and helpers are available, and `@package <id>[@version]` brings in any NuGet package. For a script that needs nothing from the project, add `--no-profile` to skip loading it.
 
-## Using the application's services
+**Keep a script.** Most are one-offs. When one is worth rerunning, save it as a `.linq` file where the user wants it; it picks up the same profile.
 
-To exercise a service with its real dependencies, let the application wire itself up. Point `@service` at the project's registration method (the `AddInfrastructure(this IServiceCollection, IConfiguration)` kind of method, usually called from `Program.cs`) and `@appsettings` at its configuration. The script then gets `Services`, a scoped `IServiceProvider`:
+## Showing results
 
-```csharp
-@assembly src/Shop.Api/bin/Debug/net9.0/Shop.Api.dll
-@namespace Shop.Orders
-@appsettings src/Shop.Api/appsettings.json
-@appsettings src/Shop.Api/appsettings.Development.json
-@service Shop.Infrastructure.DependencyInjection.AddInfrastructure
+The user sees your reply, not the command's output, so put the result in the reply.
 
-var service = Services.GetRequiredService<OrderService>();
-await service.GetOverdueAsync(DateTime.UtcNow)
-```
-
-- The registration method may take `IServiceCollection`, `IConfiguration`, both, or neither; a `Startup`-style instance class works too. Look at how the project registers its services and name those methods. Several `@service` lines run in order.
-- `Services` exists only when a `@service` or `@appsettings` directive is present; otherwise the name does not compile. With it, `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Configuration` are imported for you.
-- Configuration is exactly the `@appsettings` files you list, in order. Nothing is added automatically: no `appsettings.Development.json`, environment variables, or user secrets. If the app depends on a value from one of those, set it in the script's registrations or tell the user what is missing.
-- If the registrations add a `DbContext`, `@context` alone exposes it as `Db`, taken from the same scope so services and the script share one instance.
-- Registrations that live inline in `Program.cs` (not in a method) cannot be called. Either construct the class under test by hand in the script, or, if the user agrees, move the registrations into a method.
-- The web host is not started. There is no HTTP pipeline, `HttpContext`, or hosted services; things that need them must be supplied by hand or tested another way.
-
-## Querying the database
-
-Without services, describe the context directly:
-
-```csharp
-@assembly src/Shop.Data/bin/Debug/net9.0/Shop.Data.dll
-@namespace Shop.Data
-@context Shop.Data.ShopDbContext
-@provider sqlite
-
-Db.Orders.Where(o => o.Status == OrderStatus.Open).OrderBy(o => o.CreatedAt).Take(20)
-```
-
-```
-linqrunner query.linq --connection "Data Source=shop.db" --sql
-```
-
-`--sql` prints the SQL EF Core ran (on standard error, after the result), which answers "what query does this LINQ produce" and "is this an N+1" directly. To see the SQL without running the query, or without a reachable database, end the script with `query.ToQueryString()` (add `@namespace Microsoft.EntityFrameworkCore`); a placeholder `@connection` is enough for that, because no connection is opened. `--bypass-query-filters` ignores global query filters such as soft-delete or tenant filters. Sequences stop at 1000 rows; change that with `--limit`.
-
-When `@provider` and a connection are given together with `@service`, they are applied last and replace the application's own `DbContext` registration, which is how you run the app's services against a different database.
-
-## Reading the outcome
-
-| Exit code | Meaning | What to do |
-| --- | --- | --- |
-| 0 | Ran. | The result is on standard output. |
-| 1 | The script failed. | A compile error (`file(line,col): error CS…`) or an exception, on standard error. Fix the script, or you have found the bug. |
-| 2 | Setup failed. | A bad option, a missing file, or an assembly, package, or service that would not load. Fix the directives. |
-
-Add `-v` for a stack trace. Add `--json` when you need the result as structured data instead of a table.
-
-Typical setup problems:
-
-- **A type or namespace is not found**: the DLL is stale (rebuild), the wrong project's DLL is referenced, or the type is not public.
-- **`Services` or `Db` does not exist**: the directive that creates it is missing.
-- **A service cannot be resolved**: a registration method was left out. Add the `@service` line that registers the missing dependency.
+- Use `--format markdown`: tables and objects come out as Markdown, labels in bold, console output in a code block. Paste that into the reply as it is rather than retyping values.
+- Include the script (in a `csharp` block) when the user would want to rerun or check it; for a routine lookup the result is enough.
+- Lead with the answer to their question, then the data. Trim to the rows that matter and say how many there were.
+- Quote errors exactly.
+- If the user says how they like results (CSV, fewer columns, no script, a file instead of the chat), do that from then on. `--format csv` and `--format json` exist for the first; `--limit <rows>` caps long sequences (default 1000).
 
 ## Care with real systems
 
-A script runs the application's actual code with the user's permissions against whatever the configuration points at. Treat it like running the app.
+A script runs the application's actual code with the user's permissions against whatever the configuration points at.
 
-- Default to reading. Do not call anything that writes to a database, sends email, charges a card, or calls an external API unless the user asked for that. If the code under test has side effects, say so and confirm first. Read the body of a method before calling it: a harmless-looking query method can still call `EnsureCreated`, `Migrate`, or `SaveChanges`.
-- Check which database and environment the configuration targets before running, and prefer a development or local one. If the only connection available looks like production, stop and ask.
-- Do not write connection strings or other secrets into a script file or into the conversation. Load them through an `@appsettings` file that already holds them, or pass `--connection` from an environment variable.
+- Before the first run, check which database and environment are in play (`@environment`, the connection string in the app's settings). If it looks like production or shared, stop and ask.
+- Queries are always fine. Writing is for when the user asked for it (test data, a fix) or for a `--rollback` run. Anything that reaches outside the database, such as email, payments, queues, or external APIs, needs the user's go-ahead first, because a rollback does not undo it.
+- Read a method before calling it: a harmless-looking query method can still call `EnsureCreated`, `Migrate`, or `SaveChanges`. If the side effect is small and local (creating an empty development database), go ahead and say so in the reply; otherwise ask first or use `--rollback`.
+- `--check` compiles a script against the loaded settings without running it. It is worth the extra run before a script that writes and is not under `--rollback`; put the script in a scratch file outside the repository so the same text is checked and then run.
+- Never put connection strings or secrets in a script, a profile file, or the reply. They come from the app's own configuration; to point at another database, pass `--connection` from an environment variable.
 
-## Keeping scripts
+## When it fails
 
-Most checks are one-offs: pipe them in and leave nothing behind. When a script is worth rerunning (a diagnostic query, a reproduction for a bug report), save it as a `.linq` file where the user wants it, with paths relative to the file. The same file opens and runs in the Another LINQ Tool VS Code extension. Do not leave scratch files in the repository unasked.
+| Message | Cause and fix |
+| --- | --- |
+| A type or member does not exist | A guessed name. Use `--describe` / `--describe-type`. Or the type is not `public`. |
+| `Services` or `Db` does not exist | No `@host`/`@service`, or no `@context`, in effect. Check the profile was found with `-v`. |
+| Build failed | The project does not compile. Fix the code; the compiler output is in the message. |
+| The app failed during startup, or built no host | `@host` could not use this app. Read the reported exception (often a missing setting); otherwise switch to `@service` + `@appsettings`. |
+| A service cannot be resolved | With `@service`: a registration method is missing, add it. With `@host`: the app does not register it. |
+| A relative file path points somewhere unexpected | With `@host` the app runs from its project folder. Without it (`@service`), it runs from your shell's current directory: run from the folder the app normally starts in. |
+
+## Limits
+
+- Scripts run to completion and their console output is shown once they finish, ahead of the `Dump()` output whatever the order in the script, so this is not the way to host a long-running server or a quick HTTP endpoint. Call the handler behind the endpoint directly instead.
+- `@host` does not apply `launchSettings.json`, and nothing in the HTTP pipeline (`HttpContext`, middleware, the current user) exists. Supply what the code needs by hand.
+- `@project`, `@host`, and profile files belong to the command-line tool. A script meant to also run in the VS Code extension needs `@assembly` and `@service` instead.
+- Full option list: `linqrunner --help`.

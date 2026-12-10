@@ -20,9 +20,12 @@ Start a new Claude Code session afterwards. Claude picks the skill up on its own
 
 ## What Claude does with it
 
-- Builds the project, references its output DLL with an `@assembly` directive, and pipes a script to `linqrunner -`, so nothing is left in the repository.
-- Resolves services from the application's own registrations (`@service`, `@appsettings`) and queries its `DbContext` (`@context`), with `--sql` to see the generated SQL.
-- Reads only by default, and asks before running anything that writes data or calls an external system.
+- Sets a repository up once by writing a profile file, `.linqrunner/default.linq`, that names the startup project (`@project`), takes the application's own services (`@host`), and names its `DbContext` (`@context`). It tells you when it creates this file; commit it or ignore it as you prefer.
+- Looks names up with `--describe` before writing a script, then pipes the script to `linqrunner -`, so nothing else is left in the repository.
+- Calls handlers and services with their real dependencies, queries the database and shows the SQL, adds test data, and tries code that writes under `--rollback` so the data is left as it was.
+- Uses it in place of a quick Python script for one-off calculations in a .NET repository.
+- Shows results in the reply as Markdown tables, and follows the format you ask for.
+- Reads freely, writes only when asked or under rollback, and asks before anything that reaches outside the database.
 
 Scripts run your application's real code with your permissions. The cautions in the [command-line tool's security notes](../cli/README.md#security) apply to scripts Claude writes as much as to your own.
 
