@@ -24,6 +24,7 @@ public static class ScriptExecutor
     private static object? notebookContext;
     private static Type? notebookGlobalsType;
     private static object? notebookGlobals;
+    private static ServiceHost? notebookServices;
 
     internal static readonly string[] DefaultImports =
     [
@@ -46,8 +47,10 @@ public static class ScriptExecutor
         string? debugSourcePath = null,
         int debugSourceOffset = 0,
         string? debugSourceChecksum = null,
-        bool stateful = false)
+        bool stateful = false,
+        ServicesRequest? servicesRequest = null)
     {
+        servicesRequest ??= new ServicesRequest();
         var stopwatch = Stopwatch.StartNew();
 
         ScriptDocument document;
@@ -151,14 +154,37 @@ public static class ScriptExecutor
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+        // Build the application's services (if configured) before the context: with services, `Db` is
+        // resolved from the same scope the application's own services use.
+        var serviceHost = stateful ? notebookServices : null;
+        if (servicesRequest.IsConfigured && serviceHost is null)
+        {
+            try
+            {
+                serviceHost = ServiceHost.Build(servicesRequest, dbRequest, loaded.Assemblies);
+            }
+            catch (Exception ex)
+            {
+                return InfrastructureError($"Failed to configure services: {ex.InnerException?.Message ?? ex.Message}", ex, stopwatch);
+            }
+
+            if (stateful)
+            {
+                notebookServices = serviceHost;
+            }
+        }
+
         if (dbRequest.IsConfigured && dbContext is null)
         {
             try
             {
-                dbContext = DbContextBuilder.Create(dbRequest, loaded.Assemblies);
+                dbContext = serviceHost is not null
+                    ? serviceHost.ResolveContext(dbRequest, loaded.Assemblies)
+                    : DbContextBuilder.Create(dbRequest, loaded.Assemblies);
             }
             catch (Exception ex)
             {
+                if (!stateful) await DisposeAsync(null, serviceHost);
                 return InfrastructureError($"Failed to create DbContext: {ex.InnerException?.Message ?? ex.Message}", ex, stopwatch);
             }
 
@@ -178,6 +204,23 @@ public static class ScriptExecutor
             {
                 effectiveImports = [.. effectiveImports, "Microsoft.EntityFrameworkCore"];
             }
+        }
+
+        if (serviceHost is not null)
+        {
+            if (globals is null)
+            {
+                globalsType = typeof(Api.ScriptGlobals);
+                globals = new Api.ScriptGlobals();
+                if (stateful)
+                {
+                    notebookGlobalsType = globalsType;
+                    notebookGlobals = globals;
+                }
+            }
+
+            ((Api.ScriptGlobals)globals).Attach(serviceHost.Services);
+            effectiveImports = [.. effectiveImports, .. ServiceHost.Imports().Except(effectiveImports)];
         }
 
         var options = ScriptOptions.Default
@@ -220,7 +263,7 @@ public static class ScriptExecutor
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         if (errors.Count > 0)
         {
-            if (!stateful) await DisposeContextAsync(dbContext);
+            if (!stateful) await DisposeAsync(dbContext, serviceHost);
             return new ExecuteResult
             {
                 Status = "compileError",
@@ -287,13 +330,20 @@ public static class ScriptExecutor
             Console.SetError(originalError);
             DumpSink.Current = null;
             ExecutionGate.Release();
-            if (!stateful) await DisposeContextAsync(dbContext);
+            if (!stateful) await DisposeAsync(dbContext, serviceHost);
         }
     }
 
     // A fresh DbContext is created per execution, so it is disposed as soon as the script finishes.
-    private static async ValueTask DisposeContextAsync(object? dbContext)
+    // With services the scope owns the context, so disposing the host covers both.
+    private static async ValueTask DisposeAsync(object? dbContext, ServiceHost? serviceHost)
     {
+        if (serviceHost is not null)
+        {
+            await serviceHost.DisposeAsync();
+            return;
+        }
+
         switch (dbContext)
         {
             case IAsyncDisposable asyncDisposable:

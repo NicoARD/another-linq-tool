@@ -85,6 +85,9 @@ export interface DbOptions {
     contextFactoryMethod?: string;
     efCoreVersion?: string;
     bypassQueryFilters?: boolean;
+    /** Application configuration files and service registration methods (`Namespace.Type.Method`). */
+    appSettings?: string[];
+    services?: string[];
 }
 
 export interface CompletionEntry {

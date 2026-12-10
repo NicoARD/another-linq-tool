@@ -56,7 +56,14 @@ static class Cli
         };
 
         var source = await File.ReadAllTextAsync(file);
-        var result = await ScriptExecutor.ExecuteAsync(source, rowLimit, assemblies, imports, packages, dbRequest, CancellationToken.None);
+        var servicesRequest = new LinqRunner.Data.ServicesRequest
+        {
+            AppSettings = CollectOption(args, "--appsettings"),
+            Configurators = CollectOption(args, "--service"),
+        };
+
+        var result = await ScriptExecutor.ExecuteAsync(
+            source, rowLimit, assemblies, imports, packages, dbRequest, CancellationToken.None, servicesRequest: servicesRequest);
 
         Console.WriteLine(JsonConvert.SerializeObject(result, JsonSettings));
         return result.Status == "success" ? 0 : 1;

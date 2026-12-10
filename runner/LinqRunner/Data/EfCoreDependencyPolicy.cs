@@ -12,7 +12,11 @@ public static class EfCoreDependencyPolicy
         IReadOnlyList<string> assemblies,
         DbContextRequest request)
     {
-        if (!request.IsConfigured || !string.IsNullOrWhiteSpace(request.FactoryType))
+        // No provider: the context comes from a factory or from the application's own service
+        // registrations, which bring their provider with them.
+        if (!request.IsConfigured
+            || !string.IsNullOrWhiteSpace(request.FactoryType)
+            || string.IsNullOrWhiteSpace(request.Provider))
         {
             return packages;
         }

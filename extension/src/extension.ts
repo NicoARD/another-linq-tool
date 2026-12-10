@@ -193,6 +193,8 @@ async function provideCompletionItems(
             contextFactoryType: profile?.contextFactoryType,
             contextFactoryMethod: profile?.contextFactoryMethod,
             efCoreVersion: profile?.efCoreVersion,
+            appSettings: profile?.appSettings,
+            services: profile?.services,
         },
         Boolean(namespaceDirective || xmlNamespace),
         cancellationToken,
@@ -516,6 +518,8 @@ async function executeScript(
             contextFactoryMethod: profile?.contextFactoryMethod,
             efCoreVersion: profile?.efCoreVersion,
             bypassQueryFilters: profile?.bypassQueryFilters,
+            appSettings: profile?.appSettings,
+            services: profile?.services,
         },
         cancellationToken,
     );
@@ -581,6 +585,8 @@ async function debugCurrentFile(context: vscode.ExtensionContext): Promise<void>
                     contextFactoryMethod: profile?.contextFactoryMethod,
                     efCoreVersion: profile?.efCoreVersion,
                     bypassQueryFilters: profile?.bypassQueryFilters,
+                    appSettings: profile?.appSettings,
+                    services: profile?.services,
                 },
                 cancellationToken,
                 {

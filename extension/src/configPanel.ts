@@ -53,6 +53,17 @@ export class ConfigPanel {
                     }
                     break;
                 }
+                case 'pickAppSettings': {
+                    const picked = await vscode.window.showOpenDialog({
+                        canSelectMany: true,
+                        filters: { 'JSON configuration': ['json'] },
+                        openLabel: 'Add configuration file',
+                    });
+                    if (picked && picked.length > 0) {
+                        panel.webview.postMessage({ type: 'appSettingsPicked', paths: picked.map(uri => toStorablePath(uri.fsPath)) });
+                    }
+                    break;
+                }
                 case 'pickSqliteFile': {
                     const picked = await vscode.window.showOpenDialog({
                         canSelectMany: false,
@@ -407,6 +418,15 @@ function render() {
             '<label>Type</label><input type="text" id="factoryType" value="' + escapeAttr((p.contextFactory && p.contextFactory.type) || '') + '" placeholder="MyApp.Data.LinqContextFactory" />' +
             '<label>Method</label><input type="text" id="factoryMethod" value="' + escapeAttr((p.contextFactory && p.contextFactory.method) || '') + '" placeholder="Create" />' +
         '</fieldset>' +
+        '<fieldset><legend>Application services (optional)</legend>' +
+            '<label>Configuration files (one path per line, later files override earlier ones)</label>' +
+            '<textarea id="appSettings" placeholder="C:\\\\code\\\\MyApp\\\\appsettings.json">' + escapeHtml((p.appSettings || []).join('\\n')) + '</textarea>' +
+            '<div class="row"><button class="secondary" type="button" id="addAppSettings">Add file…</button></div>' +
+            '<label>Service registration methods (one <code>Namespace.Type.Method</code> per line, run in order)</label>' +
+            '<textarea id="services" placeholder="MyApp.DependencyInjection.AddInfrastructure">' + escapeHtml((p.services || []).join('\\n')) + '</textarea>' +
+            '<div class="muted">Each method receives an <code>IServiceCollection</code> and, if it asks for one, the <code>IConfiguration</code> built from the files above. Scripts resolve services through <code>Services</code>.</div>' +
+            '<div class="muted" style="margin-top:6px">A database provider or factory on this profile is registered last and replaces the DbContext these methods register. To use the application\\'s own registration instead, set the DbContext type and leave the provider on <em>None / custom</em>.</div>' +
+        '</fieldset>' +
         '<fieldset><legend>Query filters</legend>' +
             '<label style="margin:0"><input type="checkbox" id="bypassQueryFilters"' + (p.bypassQueryFilters ? ' checked' : '') + ' /> Bypass global query filters for reads <strong>(experimental)</strong></label>' +
             '<div class="muted">Read queries run as if every query called <code>IgnoreQueryFilters()</code>. Writes such as <code>Add</code>, <code>Update</code>, and <code>Remove</code> are unaffected. Not available with a custom DbContext factory.</div>' +
@@ -509,6 +529,11 @@ function wireEditor() {
         toggleConnectionString.title = label;
         toggleConnectionString.setAttribute('aria-label', label);
     };
+    const lines = v => { const out = v.split('\\n').map(s => s.trim()).filter(Boolean); return out.length ? out : undefined; };
+    bind('appSettings', v => p.appSettings = lines(v));
+    bind('services', v => p.services = lines(v));
+    const addAppSettings = document.getElementById('addAppSettings');
+    if (addAppSettings) addAppSettings.onclick = () => vscode.postMessage({ type: 'pickAppSettings' });
     bind('factoryType', v => setFactory(p, 'type', v));
     bind('factoryMethod', v => setFactory(p, 'method', v));
     const provider = document.getElementById('provider');
@@ -590,6 +615,8 @@ window.addEventListener('message', e => {
         render();
     } else if (m.type === 'assemblyPicked') {
         const p = config.profiles[selected]; if (p) { (p.assemblies = p.assemblies || []).push(m.path); render(); }
+    } else if (m.type === 'appSettingsPicked') {
+        const p = config.profiles[selected]; if (p) { p.appSettings = (p.appSettings || []).concat(m.paths || []); render(); }
     } else if (m.type === 'sqliteFilePicked') {
         const fileInput = document.getElementById('w_sqlite_file');
         if (fileInput) { fileInput.value = m.path; fileInput.dispatchEvent(new Event('input')); }

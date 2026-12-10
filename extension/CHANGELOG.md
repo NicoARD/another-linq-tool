@@ -2,6 +2,11 @@
 
 All notable changes to Another LINQ Tool are documented in this file.
 
+## Unreleased
+
+- Add application services to profiles (**Advanced** tab): list `appsettings` JSON files and service registration methods (`Namespace.Type.Method`), and scripts get a `Services` global backed by your application's own `IServiceCollection` and `IConfiguration`.
+- With services configured, `Db` is resolved from the same scope as your application's services, so both share one `DbContext`. A provider or context factory on the profile is registered last and replaces the application's own `DbContext` registration; leave the provider on **None / custom** to use the application's registration as is.
+
 ## 1.6.1
 
 - Fix DB scripts failing with "Could not locate DbContextOptionsBuilder<>" for .NET 10 ASP.NET Core apps. The .NET 10 SDK no longer copies framework-provided packages such as `Microsoft.Extensions.*` beside the app, so the runner now also resolves assemblies from the shared frameworks listed in the app's `runtimeconfig.json`.

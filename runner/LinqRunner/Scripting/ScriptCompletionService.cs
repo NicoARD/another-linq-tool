@@ -21,7 +21,8 @@ public static class ScriptCompletionService
         DbContextRequest dbRequest,
         bool namespacesOnly,
         CancellationToken cancellationToken,
-        bool stateful = false)
+        bool stateful = false,
+        bool servicesConfigured = false)
     {
         try
         {
@@ -50,6 +51,12 @@ public static class ScriptCompletionService
             if (globalsType is not null && !effectiveImports.Contains("Microsoft.EntityFrameworkCore"))
             {
                 effectiveImports.Add("Microsoft.EntityFrameworkCore");
+            }
+
+            if (servicesConfigured)
+            {
+                globalsType ??= typeof(Api.ScriptGlobals);
+                effectiveImports.AddRange(ServiceHost.Imports().Except(effectiveImports).ToList());
             }
 
             var options = ScriptOptions.Default
@@ -122,27 +129,9 @@ public static class ScriptCompletionService
             .FirstOrDefault(access => position >= access.OperatorToken.Span.End);
     }
 
-    private static Type? ResolveContextType(DbContextRequest request, IReadOnlyList<Assembly> assemblies)
-    {
-        if (!string.IsNullOrWhiteSpace(request.Context))
-        {
-            return UserAssemblyLoader.ResolveType(request.Context, assemblies);
-        }
-
-        if (string.IsNullOrWhiteSpace(request.FactoryType))
-        {
-            return null;
-        }
-
-        var factory = UserAssemblyLoader.ResolveType(request.FactoryType, assemblies);
-        var methodName = string.IsNullOrWhiteSpace(request.FactoryMethod) ? "Create" : request.FactoryMethod;
-        return factory?.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-            .FirstOrDefault(method => method.Name == methodName)?.ReturnType;
-    }
-
     private static Type? ResolveGlobalsType(DbContextRequest request, IReadOnlyList<Assembly> assemblies)
     {
-        var contextType = ResolveContextType(request, assemblies);
+        var contextType = DbContextBuilder.ResolveContextType(request, assemblies);
         return contextType is null ? null : typeof(Api.ScriptGlobals<>).MakeGenericType(contextType);
     }
 

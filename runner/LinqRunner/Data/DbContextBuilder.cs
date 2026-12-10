@@ -35,12 +35,48 @@ public static class DbContextBuilder
             : CreateStandard(request, loadedAssemblies);
     }
 
+    /// <summary>The DbContext type the request produces: the named context, else the factory method's return type.</summary>
+    public static Type? ResolveContextType(DbContextRequest request, IReadOnlyList<Assembly> loadedAssemblies)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Context))
+        {
+            return FindType(request.Context, loadedAssemblies);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.FactoryType))
+        {
+            return null;
+        }
+
+        var methodName = string.IsNullOrWhiteSpace(request.FactoryMethod) ? "Create" : request.FactoryMethod;
+        return FindType(request.FactoryType, loadedAssemblies)
+            ?.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+            .FirstOrDefault(method => method.Name == methodName)?.ReturnType;
+    }
+
     private static object CreateStandard(DbContextRequest request, IReadOnlyList<Assembly> loadedAssemblies)
     {
         var contextType = FindType(request.Context!, loadedAssemblies)
             ?? throw new InvalidOperationException(
                 $"DbContext type '{request.Context}' was not found in the configured assemblies.");
 
+        var options = CreateOptions(request, contextType);
+
+        var constructor = contextType.GetConstructors()
+            .FirstOrDefault(c =>
+            {
+                var parameters = c.GetParameters();
+                return parameters.Length == 1 && parameters[0].ParameterType.IsInstanceOfType(options);
+            })
+            ?? throw new InvalidOperationException(
+                $"'{contextType.Name}' has no constructor accepting DbContextOptions. Configure a contextFactory instead.");
+
+        return constructor.Invoke([options]);
+    }
+
+    /// <summary>Builds the <c>DbContextOptions&lt;TContext&gt;</c> for the request's provider and connection string.</summary>
+    public static object CreateOptions(DbContextRequest request, Type contextType)
+    {
         var efCore = RequireAssembly("Microsoft.EntityFrameworkCore");
         var builderOpenType = ResolveEfType(efCore, "Microsoft.EntityFrameworkCore.DbContextOptionsBuilder`1");
         var builderType = builderOpenType.MakeGenericType(contextType);
@@ -59,18 +95,7 @@ public static class DbContextBuilder
             "Options",
             BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             ?? throw new InvalidOperationException("Could not read Options from DbContextOptionsBuilder<>.");
-        var options = optionsProperty.GetValue(builder)!;
-
-        var constructor = contextType.GetConstructors()
-            .FirstOrDefault(c =>
-            {
-                var parameters = c.GetParameters();
-                return parameters.Length == 1 && parameters[0].ParameterType.IsInstanceOfType(options);
-            })
-            ?? throw new InvalidOperationException(
-                $"'{contextType.Name}' has no constructor accepting DbContextOptions. Configure a contextFactory instead.");
-
-        return constructor.Invoke([options]);
+        return optionsProperty.GetValue(builder)!;
     }
 
     private static void ApplyProvider(object optionsBuilder, DbContextRequest request)

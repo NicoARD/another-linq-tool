@@ -318,6 +318,35 @@ Connection strings are stored in VS Code Secret Storage. Exported profiles may c
 </details>
 
 <details>
+<summary><strong>Application services and appsettings</strong></summary>
+
+A profile can build your application's dependency injection container, so scripts call your real services instead of re-creating them. On the **Advanced** tab, under **Application services**:
+
+- **Configuration files:** `appsettings` JSON files, one path per line. They are layered in order into one `IConfiguration`, so list `appsettings.json` before `appsettings.Development.json`.
+- **Service registration methods:** one `Namespace.Type.Method` per line, run in order against a single `IServiceCollection`. A method may take an `IServiceCollection`, an `IConfiguration`, or both; any other parameter must be optional. Extension methods such as `AddInfrastructure(this IServiceCollection services, IConfiguration configuration)` work as written.
+
+Scripts then get a `Services` global, a scoped `IServiceProvider`:
+
+```csharp
+var orders = Services.GetRequiredService<OrderService>();
+orders.FindOverdue().Dump();
+```
+
+How the profile's database combines with the application's own `DbContext` registration:
+
+| Profile database settings | `Db` and injected contexts use |
+| --- | --- |
+| Provider and connection string, or a context factory | The profile's database. It is registered last, so it replaces the application's registration. |
+| DbContext type only, provider **None / custom** | The application's own registration, including its provider and connection string. |
+| Database disabled | No `Db`; resolve the context from `Services` if you need it. |
+
+`Db` and your services share one context instance per run (per kernel in a stateful notebook). Logging is registered without a provider, so `ILogger<T>` resolves and discards output. Environment variables and user secrets are not loaded; put the values a script needs in a listed JSON file.
+
+Only registration methods are run. An application that wires everything inline in `Program.cs` needs that code moved into a method the profile can call.
+
+</details>
+
+<details>
 <summary><strong>Choosing a profile per script</strong></summary>
 
 Each run uses the **active** profile shown in the status bar (or `linqRunner.defaultProfile` if none is selected).
@@ -424,7 +453,9 @@ Example non-secret profile settings:
         "C:\\code\\projects\\TestModel\\bin\\Debug\\net9.0\\TestModel.dll"
       ],
       "imports": ["TestModel"],
-      "packages": ["Humanizer"]
+      "packages": ["Humanizer"],
+      "appSettings": ["C:\\code\\projects\\TestModel\\appsettings.json"],
+      "services": ["TestModel.ServiceRegistration.AddTestModel"]
     }
   }
 }

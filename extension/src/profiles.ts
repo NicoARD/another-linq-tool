@@ -25,6 +25,10 @@ export interface ProfileEntry {
     contextFactory?: { type?: string; method?: string };
     dbEnabled?: boolean;
     bypassQueryFilters?: boolean;
+    /** JSON configuration files, layered in order into the application's IConfiguration. */
+    appSettings?: string[];
+    /** Service registration methods as `Namespace.Type.Method`, invoked in order. */
+    services?: string[];
 }
 
 export interface ProfilesConfigFile {
@@ -42,6 +46,8 @@ export interface ProfileDescription {
     assemblies: string[];
     missingAssemblies: string[];
     prelude?: string;
+    /** Present when scripts can use the `Services` global. */
+    services?: { appSettings: string[]; methods: string[] };
     database?: {
         context?: string;
         provider?: string;
@@ -56,6 +62,10 @@ export function normalizeAssembly(entry: AssemblyEntry): { path: string; enabled
     return typeof entry === 'string'
         ? { path: entry, enabled: true }
         : { path: entry.path, enabled: entry.enabled !== false };
+}
+
+function cleanList(values?: string[]): string[] {
+    return (values ?? []).map((value) => value.trim()).filter(Boolean);
 }
 
 export interface ResolvedProfile {
@@ -73,6 +83,8 @@ export interface ResolvedProfile {
     contextFactoryType?: string;
     contextFactoryMethod?: string;
     bypassQueryFilters?: boolean;
+    appSettings: string[];
+    services: string[];
 }
 
 /** Manages user-configurable profiles in global User Settings and connection strings in Secret Storage. */
@@ -161,6 +173,9 @@ export class ProfileManager {
                 assemblies: resolved.assemblies,
                 missingAssemblies: resolved.missing,
                 prelude: resolved.prelude,
+                services: resolved.appSettings.length > 0 || resolved.services.length > 0
+                    ? { appSettings: resolved.appSettings, methods: resolved.services }
+                    : undefined,
                 database: resolved.context
                     ? {
                         context: resolved.context,
@@ -213,6 +228,8 @@ export class ProfileManager {
             contextFactoryType: dbEnabled ? raw.contextFactory?.type : undefined,
             contextFactoryMethod: dbEnabled ? raw.contextFactory?.method : undefined,
             bypassQueryFilters: dbEnabled ? raw.bypassQueryFilters === true : undefined,
+            appSettings: cleanList(raw.appSettings).map((file) => path.resolve(file)),
+            services: cleanList(raw.services),
         };
     }
 

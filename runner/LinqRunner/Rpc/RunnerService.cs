@@ -67,7 +67,12 @@ public sealed class RunnerService
             parameters.DebugSourcePath,
             parameters.DebugSourceOffset,
             parameters.DebugSourceChecksum,
-            parameters.Stateful);
+            parameters.Stateful,
+            new Data.ServicesRequest
+            {
+                AppSettings = parameters.AppSettings ?? [],
+                Configurators = parameters.Services ?? [],
+            });
 
     [JsonRpcMethod("complete", UseSingleObjectParameterDeserialization = true)]
     public Task<CompletionResult> Complete(CompleteParams parameters, CancellationToken cancellationToken) =>
@@ -87,7 +92,8 @@ public sealed class RunnerService
             },
             parameters.NamespacesOnly,
             cancellationToken,
-            parameters.Stateful);
+            parameters.Stateful,
+            parameters.AppSettings is { Length: > 0 } || parameters.Services is { Length: > 0 });
 
     [JsonRpcMethod("shutdown")]
     public void Shutdown() => _ = Task.Run(async () =>
@@ -137,6 +143,8 @@ public sealed class ExecuteParams
     public string? ContextFactoryMethod { get; set; }
     public string? EfCoreVersion { get; set; }
     public bool? BypassQueryFilters { get; set; }
+    public string[]? AppSettings { get; set; }
+    public string[]? Services { get; set; }
     public string? DebugSourcePath { get; set; }
     public int DebugSourceOffset { get; set; }
     public string? DebugSourceChecksum { get; set; }
@@ -155,6 +163,8 @@ public sealed class CompleteParams
     public string? ContextFactoryType { get; set; }
     public string? ContextFactoryMethod { get; set; }
     public string? EfCoreVersion { get; set; }
+    public string[]? AppSettings { get; set; }
+    public string[]? Services { get; set; }
     public bool NamespacesOnly { get; set; }
 }
 

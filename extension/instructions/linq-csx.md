@@ -71,6 +71,11 @@ These namespaces are imported implicitly (in addition to profile/`@namespace` im
   chainable and can be used mid-expression.
 - `Db` — present only when the active profile defines a database. It is the profile's
   strongly-typed EF Core `DbContext`, exposed unqualified, e.g. `Db.Customers.Where(...)`.
+- `Services` — present only when the active profile configures application services. It is a
+  scoped `IServiceProvider` built from the application's own registrations, e.g.
+  `Services.GetRequiredService<OrderService>()`. `Db` comes from the same scope, so services
+  that inject the context share the instance. `Microsoft.Extensions.DependencyInjection` and
+  `Microsoft.Extensions.Configuration` are imported for it.
 
 ## Profiles
 
@@ -84,6 +89,8 @@ Execution context is supplied by a **profile** (the active one, or the one named
 - `prelude` — C# source prepended to the script body
 - an EF Core `DbContext` (`context` type, `provider`, connection string, optional
   context factory) surfaced as `Db`
+- application services (`appSettings` JSON files and `services` registration methods)
+  surfaced as `Services`
 
 Connection strings live in VS Code Secret Storage, never in the file or settings JSON.
 

@@ -94,6 +94,7 @@ export function collectionOptions(profile?: ResolvedProfile, namespaces: string[
             context: profile?.context, provider: profile?.provider, connectionString: profile?.connectionString,
             contextFactoryType: profile?.contextFactoryType, contextFactoryMethod: profile?.contextFactoryMethod,
             efCoreVersion: profile?.efCoreVersion, bypassQueryFilters: profile?.bypassQueryFilters,
+            appSettings: profile?.appSettings, services: profile?.services,
         },
     };
 }
