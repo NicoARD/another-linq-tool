@@ -108,10 +108,21 @@ var dbRequest = new DbContextRequest
     BypassQueryFilters = command.Has("bypass-query-filters"),
 };
 
+// With --host the application reads its settings from its content root: the project's folder when a
+// project is named (as with `dotnet run`), otherwise the folder of the first assembly.
+var firstAssembly = directives.Assemblies.Concat(command.All("assembly").Select(Path.GetFullPath)).FirstOrDefault();
+var contentRoot = projects.Count > 0
+    ? (Directory.Exists(projects[0].Path) ? projects[0].Path : Path.GetDirectoryName(projects[0].Path))
+    : firstAssembly is null ? null : Path.GetDirectoryName(firstAssembly);
+
 var servicesRequest = new ServicesRequest
 {
+    ContentRoot = contentRoot,
+    KeepLogging = command.Has("logs"),
     AppSettings = [.. directives.AppSettings, .. command.All("appsettings").Select(Path.GetFullPath)],
     Configurators = [.. directives.Services, .. command.All("service")],
+    Host = directives.Host || command.Has("host"),
+    Environment = command.Single("environment") ?? directives.Environment,
 };
 
 // The engine skips files that do not exist, which suits a saved profile in the editor but hides a

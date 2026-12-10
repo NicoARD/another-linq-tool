@@ -115,6 +115,44 @@ test('@project builds a project and references its output, with build arguments'
     assert.match(missing.err, /Project not found/);
 });
 
+test('@host takes the services from the application startup without running past Build()', () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const script = [
+        `@project ${app}`,
+        '@host',
+        '@namespace TestApp',
+        '@context TestModel.TestDbContext',
+        'var handler = Services.GetRequiredService<GreetCustomerHandler>();',
+        'handler.Handle(new GreetCustomer(1)) + " | " + StartupMarker.RanPastBuild + " | " + System.IO.Path.GetFileName(Db.Database.GetDbConnection().DataSource)',
+    ].join('\n');
+    const environment = { ...process.env };
+    delete environment.ASPNETCORE_ENVIRONMENT;
+    delete environment.DOTNET_ENVIRONMENT;
+    const runIn = (args) => {
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: dir, env: environment });
+        return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n'), err: result.stderr };
+    };
+
+    // Development by default, as with dotnet run; settings come from the project folder.
+    const development = runIn([]);
+    assert.equal(development.code, 0, development.err);
+    assert.equal(development.out, 'hello from Development, Ada (Development) | False | testapp.sqlite\n');
+
+    const production = runIn(['--environment', 'Production']);
+    assert.equal(production.out, 'hello from the app, Ada (Production) | False | testapp.sqlite\n');
+
+    // The script's own database settings still replace the application's registration.
+    const overridden = runIn(['--provider', 'sqlite', '--connection', `Data Source=${path.join(dir, 'mine.sqlite')}`]);
+    assert.equal(overridden.out, 'hello from Development, Ada (Development) | False | mine.sqlite\n');
+});
+
+test('@host explains itself when no referenced assembly is an application', () => {
+    const result = run(['-', '--host', '--project', path.join(root, 'fixtures', 'TestModel')], '1');
+    assert.equal(result.code, 2);
+    assert.match(result.err, /none of the referenced assemblies has an entry point/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

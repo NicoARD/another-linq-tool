@@ -42,6 +42,9 @@ linqrunner - [options]            Read the script from standard input.
 | `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
 | `-i`, `--import <namespace>` | Import a namespace. Repeatable. |
 | `-p`, `--package <id[@version]>` | Restore and reference a NuGet package. Repeatable. |
+| `--host` | Use the services of the application's own startup (its `Program.cs`), without starting it. |
+| `--environment <name>` | Hosting environment for `--host` (default `Development`). |
+| `--logs` | With `--host`, keep the application's own logging, so its log lines are printed. |
 | `--appsettings <path>` | Load a configuration JSON file; later files override earlier ones. Repeatable. |
 | `--service <Type.Method>` | Run a service registration method (`Namespace.Type.Method`). Repeatable. |
 | `--context <type>` | `DbContext` type exposed to the script as `Db`. |
@@ -75,9 +78,16 @@ A script can carry its settings as directives at the top, so it needs no options
 Db.Customers.Where(c => c.IsActive)
 ```
 
-The directives are `@project`, `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
+The directives are `@project`, `@host`, `@environment`, `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
 
 - `@project <file or folder> [dotnet build arguments]` builds the project before the script runs and references whatever it produces, so a script never runs against a stale build or a guessed `bin/Debug/...` path. Arguments such as `-c Release` or `-f net9.0` choose which output; for a multi-targeted project with no `-f`, the newest framework this runtime can load is used. The first build after a while takes several seconds while the build server starts; later ones add well under a second. `@project` is not available in the VS Code extension yet; use `@assembly` there.
+- `@host` gives the script the application's real services, as its `Program.cs` builds them: every registration, including ones written inline, and the application's full configuration (appsettings for the environment, environment variables, user secrets). The entry point is run only until the host has been built; the web server, hosted services, and any code after `Build()` do not run. This is the same mechanism `dotnet ef` uses.
+  - The environment is `Development` unless `@environment`, `--environment`, or `ASPNETCORE_ENVIRONMENT`/`DOTNET_ENVIRONMENT` says otherwise. Settings in `launchSettings.json` are not applied.
+  - Settings are read from the project's folder with `@project`, or from the assembly's folder with `@assembly`.
+  - `@service` and `@appsettings` add to the application's own; `@provider`/`@connection`/`@factory` still replace its `DbContext` registration.
+  - The application's log output is discarded unless `--logs` is given.
+  - An application that does not build a host, or fails before it does, is reported; fall back to `@service`.
+  - `@host` and `@environment` are not available in the VS Code extension yet.
 - Relative paths in directives resolve from the script's folder. Relative paths in options resolve from the current directory.
 - Options add to the repeatable directives and override the single-value ones, so `--connection` can point a script at another database without editing it.
 - `@profile` is ignored with a warning: saved profiles and their stored connection strings exist only in VS Code.

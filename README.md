@@ -188,6 +188,7 @@ skill/linqrunner/      Claude skill that drives the command-line tool
 extension/             VS Code extension: editor integration, notebooks, profiles, and results
 extension/scripts/     Build, format tests, native integration tests, and package checks
 fixtures/TestModel/    Example model assembly used by the samples and tests
+fixtures/TestApp/      Small web application used by the command-line tests of @host
 examples/              Sample C# query scripts
 AnotherLinqTool.sln    Runner, command-line tool, and fixture
 ```

@@ -88,6 +88,15 @@ test('a script factory replaces the base context', () => {
     assert.equal(profile.contextFactoryType, 'App.Factory');
 });
 
+test('@host reports that it needs the command-line tool', () => {
+    const { parseScriptHeader } = require('../out/inlineProfile');
+    const header = parseScriptHeader('@assembly App.dll\n@host\n@environment Staging\n1');
+    assert.equal(header.errors.length, 2);
+    assert.match(header.errors[0], /@host and @environment are only supported/);
+    assert.deepEqual(header.inline.assemblies, ['App.dll']);
+    assert.ok(!header.body.includes('@host'));
+});
+
 test('@project reports that it needs the command-line tool', () => {
     const { parseScriptHeader } = require('../out/inlineProfile');
     const text = '@project ../App -c Release\n@namespace App\n1';

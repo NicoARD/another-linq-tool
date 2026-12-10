@@ -12,7 +12,21 @@ public sealed class ServicesRequest
     /// <summary>Registration methods as <c>Namespace.Type.Method</c>, invoked in order.</summary>
     public IReadOnlyList<string> Configurators { get; init; } = [];
 
-    public bool IsConfigured => AppSettings.Count > 0 || Configurators.Count > 0;
+    /// <summary>Take the services from the application's own startup (its entry point) instead of
+    /// building a container from <see cref="Configurators"/> alone.</summary>
+    public bool Host { get; init; }
+
+    /// <summary>Hosting environment for <see cref="Host"/>; Development when neither this nor the
+    /// usual environment variables say otherwise.</summary>
+    public string? Environment { get; init; }
+
+    /// <summary>Leave the application's log providers in place under <see cref="Host"/>, so its log lines are printed.</summary>
+    public bool KeepLogging { get; init; }
+
+    /// <summary>Content root for <see cref="Host"/>: the folder the application reads appsettings from.</summary>
+    public string? ContentRoot { get; init; }
+
+    public bool IsConfigured => Host || AppSettings.Count > 0 || Configurators.Count > 0;
 }
 
 /// <summary>
@@ -26,7 +40,7 @@ public sealed class ServicesRequest
 /// profile's context replaces whatever the application registered, for <c>Db</c> and for every
 /// application service that injects the context.
 /// </summary>
-public sealed class ServiceHost : IAsyncDisposable
+public sealed partial class ServiceHost : IAsyncDisposable
 {
     private const string DiAbstractions = "Microsoft.Extensions.DependencyInjection.Abstractions";
     private const string Di = "Microsoft.Extensions.DependencyInjection";
@@ -69,6 +83,11 @@ public sealed class ServiceHost : IAsyncDisposable
         DbContextRequest dbRequest,
         IReadOnlyList<Assembly> loadedAssemblies)
     {
+        if (request.Host)
+        {
+            return BuildFromEntryPoint(request, dbRequest, loadedAssemblies);
+        }
+
         var configuration = BuildConfiguration(request.AppSettings);
 
         var collectionType = RequireType("Microsoft.Extensions.DependencyInjection.ServiceCollection", DiAbstractions, Di);
@@ -89,6 +108,23 @@ public sealed class ServiceHost : IAsyncDisposable
             InvokeConfigurator(configurator, services, configuration, loadedAssemblies);
         }
 
+        ApplyDatabaseSettings(services, add, descriptorType, dbRequest, loadedAssemblies);
+
+        var build = RequireType("Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions", Di)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .First(method => method.Name == "BuildServiceProvider" && method.GetParameters().Length == 1);
+        var root = Unwrap(() => build.Invoke(null, [services]))!;
+        return CreateScoped(root, (IServiceProvider)root);
+    }
+
+    // The script's own database settings go after every application registration, so they win.
+    private static void ApplyDatabaseSettings(
+        object services,
+        MethodInfo add,
+        Type descriptorType,
+        DbContextRequest dbRequest,
+        IReadOnlyList<Assembly> loadedAssemblies)
+    {
         if (dbRequest.IsConfigured && OverridesContext(dbRequest))
         {
             AddContextOverride(services, add, descriptorType, dbRequest, loadedAssemblies);
@@ -97,14 +133,12 @@ public sealed class ServiceHost : IAsyncDisposable
         {
             BypassQueryFilters(services, descriptorType, dbRequest, loadedAssemblies);
         }
+    }
 
-        var build = RequireType("Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions", Di)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .First(method => method.Name == "BuildServiceProvider" && method.GetParameters().Length == 1);
-        var root = Unwrap(() => build.Invoke(null, [services]))!;
-
+    private static ServiceHost CreateScoped(object root, IServiceProvider rootProvider)
+    {
         var scopeFactoryType = RequireType("Microsoft.Extensions.DependencyInjection.IServiceScopeFactory", DiAbstractions);
-        var scopeFactory = ((IServiceProvider)root).GetService(scopeFactoryType)
+        var scopeFactory = rootProvider.GetService(scopeFactoryType)
             ?? throw new InvalidOperationException("The service provider has no IServiceScopeFactory.");
         var scope = scopeFactoryType.GetMethod("CreateScope")!.Invoke(scopeFactory, null)!;
         var scoped = (IServiceProvider)RequireType("Microsoft.Extensions.DependencyInjection.IServiceScope", DiAbstractions)
@@ -160,14 +194,7 @@ public sealed class ServiceHost : IAsyncDisposable
         var builder = Activator.CreateInstance(builderType)!;
         if (appSettings.Count > 0)
         {
-            var addJsonFile = (FindType("Microsoft.Extensions.Configuration.JsonConfigurationExtensions", "Microsoft.Extensions.Configuration.Json")
-                    ?? throw MissingAssembly("Microsoft.Extensions.Configuration.Json", "load appsettings files"))
-                .GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .First(method =>
-                {
-                    var parameters = method.GetParameters();
-                    return method.Name == "AddJsonFile" && parameters.Length == 4 && parameters[1].ParameterType == typeof(string);
-                });
+            var addJsonFile = FindAddJsonFile();
 
             foreach (var file in appSettings)
             {
@@ -183,6 +210,16 @@ public sealed class ServiceHost : IAsyncDisposable
 
         return Unwrap(() => builderType.GetMethod("Build")!.Invoke(builder, null));
     }
+
+    private static MethodInfo FindAddJsonFile() =>
+        (FindType("Microsoft.Extensions.Configuration.JsonConfigurationExtensions", "Microsoft.Extensions.Configuration.Json")
+            ?? throw MissingAssembly("Microsoft.Extensions.Configuration.Json", "load appsettings files"))
+        .GetMethods(BindingFlags.Public | BindingFlags.Static)
+        .First(method =>
+        {
+            var parameters = method.GetParameters();
+            return method.Name == "AddJsonFile" && parameters.Length == 4 && parameters[1].ParameterType == typeof(string);
+        });
 
     // Hosts always provide logging, so application services commonly inject ILogger<T>. No provider is
     // added: log output is discarded unless a configured method adds one.

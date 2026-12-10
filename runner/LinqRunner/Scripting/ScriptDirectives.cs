@@ -72,6 +72,10 @@ public sealed class ScriptDirectives
     public string? Framework { get; private set; }
     public string? ProfileName { get; private set; }
 
+    /// <summary>Take the services from the application's own startup.</summary>
+    public bool Host { get; private set; }
+    public string? Environment { get; private set; }
+
     /// <summary>The script with these directives blanked, so line numbers and offsets are unchanged.</summary>
     public string Source { get; private set; } = string.Empty;
 
@@ -107,10 +111,12 @@ public sealed class ScriptDirectives
                 var isComment = trimmed.StartsWith("//", StringComparison.Ordinal);
                 var text = isComment ? trimmed[2..].TrimStart() : trimmed;
                 var separator = text.IndexOfAny([' ', '\t']);
-                var name = text.StartsWith('@') && separator > 1 ? text[1..separator] : null;
-                var value = name is null ? string.Empty : text[separator..].Trim();
+                var name = text.StartsWith('@') && separator > 1 ? text[1..separator]
+                    : text.Equals("@host", StringComparison.OrdinalIgnoreCase) ? "host" : null;
+                var value = name is null || separator < 0 ? string.Empty : text[separator..].Trim();
+                var flag = name is not null && name.Equals("host", StringComparison.OrdinalIgnoreCase);
 
-                if (name is null || value.Length == 0 || !name.All(char.IsAsciiLetter)
+                if (name is null || (value.Length == 0 && !flag) || !name.All(char.IsAsciiLetter)
                     || !(RunnerDirectives.Contains(name) || result.Apply(name, value, baseDirectory)))
                 {
                     if (!isComment)
@@ -150,6 +156,8 @@ public sealed class ScriptDirectives
             case "efcore": EfCoreVersion = value; break;
             case "framework": Framework = value.ToLowerInvariant(); break;
             case "profile": ProfileName ??= value; break;
+            case "host": Host = true; break;
+            case "environment": Environment = value; break;
             case "factory": (FactoryType, FactoryMethod) = SplitMethod(value, "@factory"); break;
             default: return false;
         }

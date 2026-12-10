@@ -52,6 +52,7 @@ jobs:
         run: |
           dotnet build cli/LinqRunner.Cli --nologo
           dotnet build fixtures/TestModel --nologo
+          dotnet build fixtures/TestApp --nologo
           node --test cli/test/cli.test.js
       - run: npm run release:check
       - uses: actions/upload-artifact@v4

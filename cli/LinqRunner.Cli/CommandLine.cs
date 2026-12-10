@@ -15,6 +15,9 @@ internal sealed class CommandLine
         new("assembly", "a", "path", true, "Reference a DLL."),
         new("import", "i", "namespace", true, "Import a namespace."),
         new("package", "p", "id[@version]", true, "Restore and reference a NuGet package."),
+        new("host", null, null, false, "Use the services of the application's own startup (its Program.cs), without starting it."),
+        new("environment", null, "name", false, "Hosting environment for --host (default Development)."),
+        new("logs", null, null, false, "With --host, keep the application's own logging, so its log lines are printed."),
         new("appsettings", null, "path", true, "Load a configuration JSON file; later files override earlier ones."),
         new("service", null, "Type.Method", true, "Run a service registration method (Namespace.Type.Method)."),
         new("context", null, "type", false, "DbContext type exposed to the script as Db."),
@@ -132,7 +135,7 @@ internal sealed class CommandLine
             {string.Join(Environment.NewLine, rows.Select(row => $"  {row.Left.PadRight(width)}  {row.Right}"))}
 
             A script can carry its own settings as directives at the top, so it needs no options:
-              @project, @assembly, @package, @namespace, @appsettings, @service,
+              @project, @host, @environment, @assembly, @package, @namespace, @appsettings, @service,
               @context, @provider, @connection, @factory, @efcore
             Options add to repeatable directives and override single-value ones.
             Relative paths in directives resolve from the script's folder.
