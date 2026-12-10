@@ -8,6 +8,7 @@ This repository holds three parts that share one execution engine:
 | --- | --- | --- |
 | **VS Code extension** | [extension/](extension/README.md) | Editor integration: run and debug scripts, collections and notebooks, profiles, IntelliSense, and a result panel. |
 | **Command-line tool** | [cli/](cli/README.md) | `linqrunner`: runs a script from a terminal or a build pipeline and prints the result as text or JSON. |
+| **Claude skill** | [skill/](skill/README.md) | Teaches Claude to use `linqrunner` to try out parts of a .NET project, instead of writing temporary test programs. |
 | **Runner** | [runner/](runner/README.md) | The engine: Roslyn compilation, assembly and NuGet loading, services and `DbContext` construction, SQL capture, and result serialization. |
 
 The extension drives the runner as a separate process over JSON-RPC. The command-line tool hosts the same engine in-process. A script behaves the same in both.
@@ -183,6 +184,7 @@ CI runs `npm test`, `npm run test:stateful`, the command-line tests, and `npm ru
 runner/LinqRunner/     The engine: Roslyn execution, loading, services, DbContext, JSON-RPC server
 cli/LinqRunner.Cli/    linqrunner command-line tool, hosting the engine in-process
 cli/test/              Command-line smoke tests
+skill/linqrunner/      Claude skill that drives the command-line tool
 extension/             VS Code extension: editor integration, notebooks, profiles, and results
 extension/scripts/     Build, format tests, native integration tests, and package checks
 fixtures/TestModel/    Example model assembly used by the samples and tests
