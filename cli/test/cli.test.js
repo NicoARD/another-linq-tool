@@ -99,6 +99,22 @@ test('--bypass-query-filters applies to the context the application registers', 
     assert.equal(bypassed.stdout.trim(), '2');
 });
 
+test('@project builds a project and references its output, with build arguments', () => {
+    const project = path.join(root, 'fixtures', 'TestModel');
+    const script = `@project ${project}\n@namespace TestModel\nSampleData.Customers.Count`;
+    const byFolder = run(['-'], script);
+    assert.equal(byFolder.code, 0, byFolder.err);
+    assert.equal(byFolder.out, '3\n');
+
+    const release = run(['-', '--project', `"${path.join(project, 'TestModel.csproj')}" -c Release`],
+        'System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(typeof(TestModel.Customer).Assembly.Location)))');
+    assert.equal(release.code, 0, release.err);
+
+    const missing = run(['-', '--no-build', '--project', path.join(root, 'fixtures', 'Nope')], '1');
+    assert.equal(missing.code, 2);
+    assert.match(missing.err, /Project not found/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

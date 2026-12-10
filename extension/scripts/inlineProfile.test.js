@@ -87,3 +87,12 @@ test('a script factory replaces the base context', () => {
     assert.equal(profile.context, undefined);
     assert.equal(profile.contextFactoryType, 'App.Factory');
 });
+
+test('@project reports that it needs the command-line tool', () => {
+    const { parseScriptHeader } = require('../out/inlineProfile');
+    const text = '@project ../App -c Release\n@namespace App\n1';
+    const header = parseScriptHeader(text);
+    assert.match(header.errors[0], /@project is only supported by the linqrunner command-line tool/);
+    assert.equal(header.body.length, text.length);
+    assert.ok(!header.body.includes('@project'));
+});

@@ -1,5 +1,52 @@
 namespace LinqRunner.Scripting;
 
+/// <summary>A <c>@project</c> directive: a project file or folder, and the <c>dotnet build</c> arguments after it.</summary>
+public sealed record ProjectReference(string Path, IReadOnlyList<string> Arguments)
+{
+    /// <summary>Parses <c>path [build arguments]</c>; a path with spaces is written in double quotes.</summary>
+    public static ProjectReference Parse(string value, string baseDirectory)
+    {
+        var tokens = new List<string>();
+        var current = new System.Text.StringBuilder();
+        var quoted = false;
+        var started = false;
+        foreach (var character in value)
+        {
+            if (character == '"')
+            {
+                quoted = !quoted;
+                started = true;
+            }
+            else if (char.IsWhiteSpace(character) && !quoted)
+            {
+                if (started)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                    started = false;
+                }
+            }
+            else
+            {
+                current.Append(character);
+                started = true;
+            }
+        }
+
+        if (started)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        if (tokens.Count == 0 || tokens[0].Length == 0)
+        {
+            throw new FormatException("@project needs a project file or folder.");
+        }
+
+        return new ProjectReference(System.IO.Path.GetFullPath(tokens[0], baseDirectory), tokens.Skip(1).ToArray());
+    }
+}
+
 /// <summary>
 /// The profile a script declares for itself with header directives (<c>@assembly</c>, <c>@service</c>, ...).
 /// The VS Code extension reads these before it starts a runner; this is the same grammar for the
@@ -11,6 +58,8 @@ public sealed class ScriptDirectives
     private static readonly HashSet<string> RunnerDirectives = new(StringComparer.OrdinalIgnoreCase) { "kind", "query", "namespace" };
 
     public List<string> Assemblies { get; } = [];
+    /// <summary>Projects to build and reference. Only the command-line tool resolves these.</summary>
+    public List<ProjectReference> Projects { get; } = [];
     public List<string> Packages { get; } = [];
     public List<string> AppSettings { get; } = [];
     public List<string> Services { get; } = [];
@@ -91,6 +140,7 @@ public sealed class ScriptDirectives
         switch (name.ToLowerInvariant())
         {
             case "assembly": Assemblies.Add(Path.GetFullPath(value, baseDirectory)); break;
+            case "project": Projects.Add(ProjectReference.Parse(value, baseDirectory)); break;
             case "appsettings": AppSettings.Add(Path.GetFullPath(value, baseDirectory)); break;
             case "package": Packages.Add(value); break;
             case "service": Services.Add(value); break;

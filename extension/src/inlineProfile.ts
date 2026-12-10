@@ -71,6 +71,13 @@ export function parseScriptHeader(text: string): ScriptHeader {
             const rawName = directive?.[1].toLowerCase() ?? '';
             const name = ALIASES[rawName] ?? rawName;
             const value = directive?.[2].trim() ?? '';
+            if (directive && name === 'project') {
+                // Building a project needs the command-line tool; say so instead of a compile error.
+                body = body.slice(0, offset) + line.replace(/[^\r\n]/g, ' ') + body.slice(offset + line.length);
+                header.errors.push("@project is only supported by the linqrunner command-line tool. In VS Code, use @assembly with the built DLL.");
+                offset += rawLine.length;
+                continue;
+            }
             const known = name === 'profile' || (INLINE_DIRECTIVES as readonly string[]).includes(name);
             if (!directive || !(known || RUNNER_DIRECTIVES.has(name))) {
                 if (trimmed.startsWith('//')) {

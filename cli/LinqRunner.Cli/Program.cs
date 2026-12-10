@@ -69,9 +69,11 @@ else
 // The script's own profile directives supply whatever the command line does not.
 ScriptDirectives directives;
 string? factoryType = null, factoryMethod = null;
+List<ProjectReference> projects;
 try
 {
     directives = ScriptDirectives.Parse(source, baseDirectory);
+    projects = [.. directives.Projects, .. command.All("project").Select(value => ProjectReference.Parse(value, Environment.CurrentDirectory))];
     if (command.Single("factory") is { } factory)
     {
         (factoryType, factoryMethod) = ScriptDirectives.SplitMethod(factory, "--factory");
@@ -114,7 +116,20 @@ var servicesRequest = new ServicesRequest
 
 // The engine skips files that do not exist, which suits a saved profile in the editor but hides a
 // mistyped path here: the script would then fail later with an unrelated "type not found" error.
-string[] assemblyPaths = [.. directives.Assemblies, .. command.All("assembly").Select(Path.GetFullPath)];
+List<string> projectAssemblies = [];
+try
+{
+    foreach (var project in projects)
+    {
+        projectAssemblies.Add(ProjectResolver.Resolve(project, build: !command.Has("no-build"), command.Has("verbose"), Console.Error));
+    }
+}
+catch (ProjectException ex)
+{
+    return Fail(ex.Message, usageHint: false);
+}
+
+string[] assemblyPaths = [.. projectAssemblies, .. directives.Assemblies, .. command.All("assembly").Select(Path.GetFullPath)];
 foreach (var (kind, path) in assemblyPaths.Select(path => ("Assembly", path))
     .Concat(servicesRequest.AppSettings.Select(path => ("Settings file", path))))
 {

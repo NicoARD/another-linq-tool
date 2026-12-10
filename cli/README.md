@@ -37,6 +37,8 @@ linqrunner - [options]            Read the script from standard input.
 
 | Option | Meaning |
 | --- | --- |
+| `--project <path>` | Build a project (file or folder) and reference its output. `dotnet build` arguments may follow the path in the same value. Repeatable. |
+| `--no-build` | Do not build projects; use their existing output. |
 | `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
 | `-i`, `--import <namespace>` | Import a namespace. Repeatable. |
 | `-p`, `--package <id[@version]>` | Restore and reference a NuGet package. Repeatable. |
@@ -62,7 +64,7 @@ Options can appear before or after the script, and `--name=value` works as well 
 A script can carry its settings as directives at the top, so it needs no options and runs the same for anyone, here and in VS Code:
 
 ```csharp
-@assembly ../MyApp/bin/Debug/net10.0/MyApp.dll
+@project ../MyApp
 @namespace MyApp.Domain
 @appsettings ../MyApp/appsettings.json
 @service MyApp.DependencyInjection.AddInfrastructure
@@ -73,8 +75,9 @@ A script can carry its settings as directives at the top, so it needs no options
 Db.Customers.Where(c => c.IsActive)
 ```
 
-The directives are `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
+The directives are `@project`, `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
 
+- `@project <file or folder> [dotnet build arguments]` builds the project before the script runs and references whatever it produces, so a script never runs against a stale build or a guessed `bin/Debug/...` path. Arguments such as `-c Release` or `-f net9.0` choose which output; for a multi-targeted project with no `-f`, the newest framework this runtime can load is used. The first build after a while takes several seconds while the build server starts; later ones add well under a second. `@project` is not available in the VS Code extension yet; use `@assembly` there.
 - Relative paths in directives resolve from the script's folder. Relative paths in options resolve from the current directory.
 - Options add to the repeatable directives and override the single-value ones, so `--connection` can point a script at another database without editing it.
 - `@profile` is ignored with a warning: saved profiles and their stored connection strings exist only in VS Code.

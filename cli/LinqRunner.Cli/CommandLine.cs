@@ -10,6 +10,8 @@ internal sealed class CommandLine
 
     private static readonly Option[] Options =
     [
+        new("project", null, "path", true, "Build a project and reference its output. Build arguments may follow the path in the same value."),
+        new("no-build", null, null, false, "Do not build projects; use their existing output."),
         new("assembly", "a", "path", true, "Reference a DLL."),
         new("import", "i", "namespace", true, "Import a namespace."),
         new("package", "p", "id[@version]", true, "Restore and reference a NuGet package."),
@@ -130,7 +132,7 @@ internal sealed class CommandLine
             {string.Join(Environment.NewLine, rows.Select(row => $"  {row.Left.PadRight(width)}  {row.Right}"))}
 
             A script can carry its own settings as directives at the top, so it needs no options:
-              @assembly, @package, @namespace, @appsettings, @service,
+              @project, @assembly, @package, @namespace, @appsettings, @service,
               @context, @provider, @connection, @factory, @efcore
             Options add to repeatable directives and override single-value ones.
             Relative paths in directives resolve from the script's folder.
