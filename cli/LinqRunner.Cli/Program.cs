@@ -92,6 +92,32 @@ List<ProjectReference> projects;
 try
 {
     directives = ScriptDirectives.Parse(source, baseDirectory);
+
+    // A profile file holds the settings shared by a project's scripts: `.linqrunner/<name>.linq` in the
+    // script's folder or one above it. `default` applies on its own; @profile or --profile names another.
+    var profileName = command.Single("profile") ?? directives.ProfileName;
+    if (!command.Has("no-profile") && FindProfile(profileName ?? "default", baseDirectory) is { } profileFile)
+    {
+        // Paths in a profile are relative to the folder that holds `.linqrunner`, usually the repository root.
+        var profileFolder = Path.GetDirectoryName(profileFile)!;
+        var profileBase = Path.GetFileName(profileFolder) == ".linqrunner" ? Path.GetDirectoryName(profileFolder)! : profileFolder;
+        directives.Inherit(ScriptDirectives.Parse(File.ReadAllText(profileFile), profileBase));
+        if (command.Has("verbose"))
+        {
+            Console.Error.WriteLine($"profile {profileFile}");
+        }
+    }
+    else if (command.Single("profile") is { } requested)
+    {
+        return Fail($"Profile '{requested}' not found: no .linqrunner/{requested}.linq in {baseDirectory} or a folder above it.", usageHint: false);
+    }
+    else if (directives.ProfileName is not null && !command.Has("no-profile"))
+    {
+        Console.Error.WriteLine(
+            $"warning: @profile '{directives.ProfileName}' ignored: no .linqrunner/{directives.ProfileName}.linq was found. " +
+            "Profiles saved in the VS Code extension are not available here.");
+    }
+
     projects = [.. directives.Projects, .. command.All("project").Select(value => ProjectReference.Parse(value, Environment.CurrentDirectory))];
     if (command.Single("factory") is { } factory)
     {
@@ -101,12 +127,6 @@ try
 catch (FormatException ex)
 {
     return Fail(ex.Message, usageHint: false);
-}
-
-if (directives.ProfileName is not null)
-{
-    Console.Error.WriteLine(
-        $"warning: @profile '{directives.ProfileName}' ignored. Saved profiles exist only in the VS Code extension.");
 }
 
 if (directives.Framework is not null && directives.Framework != $"net{Environment.Version.Major}.0")
@@ -203,7 +223,7 @@ var result = await ScriptExecutor.ExecuteAsync(
     scriptSource,
     rowLimit,
     assemblyPaths,
-    command.All("import"),
+    [.. directives.InheritedNamespaces, .. command.All("import")],
     [.. directives.Packages, .. command.All("package")],
     dbRequest,
     cancellation.Token,
@@ -243,6 +263,25 @@ return result.Status switch
     "infrastructureError" => ExitUsage,
     _ => ExitScriptFailed,
 };
+
+static string? FindProfile(string name, string startDirectory)
+{
+    if (name.EndsWith(".linq", StringComparison.OrdinalIgnoreCase) && File.Exists(name))
+    {
+        return Path.GetFullPath(name);
+    }
+
+    for (var directory = new DirectoryInfo(startDirectory); directory is not null; directory = directory.Parent)
+    {
+        var candidate = Path.Combine(directory.FullName, ".linqrunner", name + ".linq");
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+    }
+
+    return null;
+}
 
 static int Fail(string message, bool usageHint = true)
 {

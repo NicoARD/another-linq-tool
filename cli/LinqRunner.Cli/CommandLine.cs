@@ -10,6 +10,8 @@ internal sealed class CommandLine
 
     private static readonly Option[] Options =
     [
+        new("profile", null, "name", false, "Use the settings in .linqrunner/<name>.linq (default: default, when that file exists)."),
+        new("no-profile", null, null, false, "Ignore profile files."),
         new("project", null, "path", true, "Build a project and reference its output. Build arguments may follow the path in the same value."),
         new("no-build", null, null, false, "Do not build projects; use their existing output."),
         new("assembly", "a", "path", true, "Reference a DLL."),

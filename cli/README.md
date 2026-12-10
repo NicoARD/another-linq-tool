@@ -37,6 +37,8 @@ linqrunner - [options]            Read the script from standard input.
 
 | Option | Meaning |
 | --- | --- |
+| `--profile <name>` | Use the settings in `.linqrunner/<name>.linq`. Without it, `.linqrunner/default.linq` is used when it exists. |
+| `--no-profile` | Ignore profile files. |
 | `--project <path>` | Build a project (file or folder) and reference its output. `dotnet build` arguments may follow the path in the same value. Repeatable. |
 | `--no-build` | Do not build projects; use their existing output. |
 | `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
@@ -95,8 +97,26 @@ The directives are `@project`, `@host`, `@environment`, `@assembly`, `@package`,
   - `@host` and `@environment` are not available in the VS Code extension yet.
 - Relative paths in directives resolve from the script's folder. Relative paths in options resolve from the current directory.
 - Options add to the repeatable directives and override the single-value ones, so `--connection` can point a script at another database without editing it.
-- `@profile` is ignored with a warning: saved profiles and their stored connection strings exist only in VS Code.
+- `@profile <name>` selects a [profile file](#profile-files). Profiles saved in the VS Code extension, and their stored connection strings, are not available here; a name with no file is ignored with a warning.
 - `@framework` cannot change the runtime of a process that is already running, so a mismatch is a warning. The tool runs on the newest installed .NET runtime.
+
+## Profile files
+
+Settings shared by a project's scripts go in a profile file, so no script has to repeat them. A profile is a file of directives in a `.linqrunner` folder, normally at the repository root:
+
+```csharp
+// .linqrunner/default.linq
+@project src/Shop.Api
+@host
+@namespace Shop.Orders
+@context Shop.Data.ShopDbContext
+```
+
+- `.linqrunner/default.linq` applies to every script in that folder or below it, including one piped in from there. `@profile staging` in a script, or `--profile staging`, uses `.linqrunner/staging.linq` instead.
+- Paths in a profile are relative to the folder that contains `.linqrunner`.
+- The script's own directives are layered on top: repeatable ones add to the profile's, single-value ones replace them. Options are layered on top of both.
+- `--no-profile` ignores profile files. `-v` prints which profile was used.
+- These are separate from the profiles saved in the VS Code extension, which the command-line tool cannot read.
 
 ## Looking before running
 

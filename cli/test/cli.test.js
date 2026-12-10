@@ -231,6 +231,36 @@ test('--format markdown and csv render tables, objects and labels', () => {
     assert.match(unknown.err, /Unknown format 'yaml'/);
 });
 
+test('a profile file supplies settings to every script beneath it', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    fs.mkdirSync(path.join(dir, '.linqrunner'));
+    fs.mkdirSync(path.join(dir, 'scripts'));
+    const app = path.join(root, 'fixtures', 'TestApp');
+    fs.writeFileSync(path.join(dir, '.linqrunner', 'default.linq'),
+        `@project ${app}\n@host\n@namespace TestApp\n@context TestModel.TestDbContext\n@provider sqlite\n@connection Data Source=profile.sqlite\n`);
+    fs.writeFileSync(path.join(dir, '.linqrunner', 'prod.linq'), `@project ${app}\n@host\n@environment Production\n@namespace TestApp\n`);
+    const runIn = (script, args = []) => {
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: path.join(dir, 'scripts') });
+        return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n').trim(), err: result.stderr };
+    };
+
+    // default.linq applies on its own; the script overrides a single value.
+    const inherited = runIn('Db.Database.EnsureCreated(); Services.GetRequiredService<GreetCustomerHandler>().Handle(new GreetCustomer(3))');
+    assert.equal(inherited.code, 0, inherited.err);
+    assert.equal(inherited.out, 'hello from Development, Grace (Development)');
+    assert.ok(fs.existsSync(path.join(dir, 'scripts', 'profile.sqlite')));
+
+    const named = runIn('@profile prod\nServices.GetRequiredService<IHostEnvironment>().EnvironmentName', ['--import', 'Microsoft.Extensions.Hosting']);
+    assert.equal(named.out, 'Production', named.err);
+
+    const none = runIn('Services', ['--no-profile']);
+    assert.equal(none.code, 1);
+
+    const missing = runIn('1', ['--profile', 'nope']);
+    assert.equal(missing.code, 2);
+    assert.match(missing.err, /Profile 'nope' not found/);
+});
+
 test('an assembly that does not exist is an error, not silently skipped', () => {
     const result = run(['-', '--assembly', path.join(root, 'no-such', 'Missing.dll')], '1 + 1');
     assert.equal(result.code, 2);

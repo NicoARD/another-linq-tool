@@ -76,6 +76,39 @@ public sealed class ScriptDirectives
     public bool Host { get; private set; }
     public string? Environment { get; private set; }
 
+    /// <summary>Namespaces taken over from a profile file by <see cref="Inherit"/>.</summary>
+    public List<string> InheritedNamespaces { get; } = [];
+
+    /// <summary>
+    /// Puts a profile file's directives underneath this script's own: the profile's lists come first
+    /// and the script adds to them; a single value from the script replaces the profile's.
+    /// </summary>
+    public void Inherit(ScriptDirectives profile)
+    {
+        Projects.InsertRange(0, profile.Projects);
+        Assemblies.InsertRange(0, profile.Assemblies);
+        Packages.InsertRange(0, profile.Packages);
+        AppSettings.InsertRange(0, profile.AppSettings);
+        Services.InsertRange(0, profile.Services);
+        InheritedNamespaces.AddRange(ScriptDocument.Parse(profile.Source).Namespaces);
+
+        // A script that names its own context or factory replaces the profile's way of creating one.
+        var ownsContext = Context is not null || FactoryType is not null;
+        Context ??= ownsContext ? null : profile.Context;
+        if (!ownsContext)
+        {
+            FactoryType = profile.FactoryType;
+            FactoryMethod = profile.FactoryMethod;
+        }
+
+        Provider ??= profile.Provider;
+        ConnectionString ??= profile.ConnectionString;
+        EfCoreVersion ??= profile.EfCoreVersion;
+        Framework ??= profile.Framework;
+        Environment ??= profile.Environment;
+        Host |= profile.Host;
+    }
+
     /// <summary>The script with these directives blanked, so line numbers and offsets are unchanged.</summary>
     public string Source { get; private set; } = string.Empty;
 
