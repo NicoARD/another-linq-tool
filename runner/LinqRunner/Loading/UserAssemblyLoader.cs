@@ -331,13 +331,15 @@ public static class UserAssemblyLoader
     /// <summary>
     /// Reads the app's *.runtimeconfig.json files in <paramref name="appDirectory"/> and registers the
     /// assemblies of every shared framework they reference beyond Microsoft.NETCore.App (which the runner
-    /// itself runs on), picking the installed version that matches the runner's runtime major.
+    /// itself runs on). The installed version with the major the application asks for is preferred, so
+    /// its assemblies agree with the Microsoft.Extensions.* copies beside the application; the runner's
+    /// own major is the fallback.
     /// </summary>
     private static void RegisterSharedFrameworks(string appDirectory)
     {
-        foreach (var frameworkName in ReadAdditionalFrameworks(appDirectory))
+        foreach (var (frameworkName, requestedMajor) in ReadAdditionalFrameworks(appDirectory))
         {
-            var frameworkDirectory = FindSharedFrameworkDirectory(frameworkName);
+            var frameworkDirectory = FindSharedFrameworkDirectory(frameworkName, requestedMajor);
             if (frameworkDirectory is null || !RegisteredFrameworkDirectories.Add(frameworkDirectory))
             {
                 continue;
@@ -371,9 +373,9 @@ public static class UserAssemblyLoader
         }
     }
 
-    private static IEnumerable<string> ReadAdditionalFrameworks(string appDirectory)
+    private static IEnumerable<KeyValuePair<string, int?>> ReadAdditionalFrameworks(string appDirectory)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.EnumerateFiles(appDirectory, "*.runtimeconfig.json"))
         {
             try
@@ -403,7 +405,10 @@ public static class UserAssemblyLoader
                         && name.GetString() is { Length: > 0 } value
                         && !value.Equals("Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase))
                     {
-                        names.Add(value);
+                        var major = framework.TryGetProperty("version", out var version)
+                            ? ParseFrameworkVersion(version.GetString() ?? string.Empty)?.Major
+                            : null;
+                        names.TryAdd(value, major);
                     }
                 }
             }
@@ -416,7 +421,7 @@ public static class UserAssemblyLoader
         return names;
     }
 
-    private static string? FindSharedFrameworkDirectory(string frameworkName)
+    private static string? FindSharedFrameworkDirectory(string frameworkName, int? requestedMajor)
     {
         // <dotnet root>/shared/Microsoft.NETCore.App/<version>/ -> <dotnet root>/shared/<frameworkName>/
         var runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
@@ -427,13 +432,15 @@ public static class UserAssemblyLoader
             return null;
         }
 
-        var runtimeMajor = Environment.Version.Major;
-        return Directory.EnumerateDirectories(frameworkRoot)
+        var installed = Directory.EnumerateDirectories(frameworkRoot)
             .Select(path => (Path: path, Version: ParseFrameworkVersion(Path.GetFileName(path))))
-            .Where(item => item.Version is not null && item.Version.Major == runtimeMajor)
+            .Where(item => item.Version is not null)
             .OrderByDescending(item => item.Version)
-            .Select(item => item.Path)
-            .FirstOrDefault();
+            .ToList();
+        return new[] { requestedMajor, Environment.Version.Major }
+            .Where(major => major is not null)
+            .Select(major => installed.FirstOrDefault(item => item.Version!.Major == major).Path)
+            .FirstOrDefault(path => path is not null);
     }
 
     private static Version? ParseFrameworkVersion(string directoryName)
