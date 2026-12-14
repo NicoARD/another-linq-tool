@@ -30,6 +30,7 @@ jobs:
         working-directory: extension
     outputs:
       version: ${{ steps.version.outputs.version }}
+      cli_version: ${{ steps.cli_version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +47,9 @@ jobs:
       - id: version
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: cli_version
+        shell: bash
+        run: echo "version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' ../cli/LinqRunner.Cli/LinqRunner.Cli.csproj)" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test
       - run: npm run test:stateful
@@ -165,10 +169,11 @@ jobs:
     # the NUGET_USER repository variable set to the nuget.org user name that owns the policy,
     # and the NUGET_ENABLED repository variable set to "true".
     # A version that NuGet.org already has is skipped, so only a new <Version> publishes.
+    # The commit is then tagged cli-v<Version>, unless that tag exists.
     if: vars.NUGET_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
     concurrency:
       group: nuget
@@ -188,3 +193,14 @@ jobs:
           user: ${{ vars.NUGET_USER }}
       - name: Publish
         run: dotnet nuget push dist/*.nupkg --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Tag the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: cli-v${{ needs.test.outputs.cli_version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "Tag $TAG already exists."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+            echo "Tagged $GITHUB_SHA as $TAG."
+          fi
