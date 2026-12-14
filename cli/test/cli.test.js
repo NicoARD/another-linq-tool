@@ -497,3 +497,9 @@ test('an empty result says when a query filter applies or the columns are unknow
     assert.equal(run(['-'], header + 'Db.Notes.ToList()').err, '');
     assert.match(run(['-', '-v', '--no-profile'], '1').err, /^profile none$/m);
 });
+
+test('the Claude plugin carries the same version as the tool', () => {
+  const project = fs.readFileSync(path.join(root, 'cli', 'LinqRunner.Cli', 'LinqRunner.Cli.csproj'), 'utf8');
+  const plugin = JSON.parse(fs.readFileSync(path.join(root, 'skill', '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(plugin.version, /<Version>(.*)<\/Version>/.exec(project)[1]);
+});

@@ -1,0 +1,12 @@
+{
+  "name": "another-linq-tool",
+  "description": "Claude plugins for Another LINQ Tool: run C# against a .NET project from Claude.",
+  "owner": { "name": "N-Tsoulos" },
+  "plugins": [
+    {
+      "name": "linqrunner",
+      "source": "./skill",
+      "description": "Run C# against a .NET project's real code with the linqrunner command-line tool."
+    }
+  ]
+}

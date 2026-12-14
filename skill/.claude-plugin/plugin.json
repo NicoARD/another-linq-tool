@@ -1,0 +1,9 @@
+{
+  "name": "linqrunner",
+  "version": "0.3.1",
+  "description": "Teaches Claude to run C# against a .NET project's real code with the linqrunner command-line tool, in place of throwaway console apps, scratch tests and temporary endpoints.",
+  "author": { "name": "N-Tsoulos" },
+  "homepage": "https://github.com/NicoARD/another-linq-tool",
+  "repository": "https://github.com/NicoARD/another-linq-tool",
+  "keywords": ["dotnet", "csharp", "linq", "efcore"]
+}

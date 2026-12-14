@@ -1,20 +1,39 @@
 # Claude skill
 
-[linqrunner/SKILL.md](linqrunner/SKILL.md) teaches Claude to use the [`linqrunner` command-line tool](../cli/README.md) while working in a .NET codebase. When Claude wants to know what a method returns, whether a change behaves as intended, or what SQL a query produces, it writes a short script and runs it against the project's built assemblies, instead of adding a throwaway console project, test, or endpoint.
+[skills/linqrunner/SKILL.md](skills/linqrunner/SKILL.md) teaches Claude to use the [`linqrunner` command-line tool](../cli/README.md) while working in a .NET codebase. When Claude wants to know what a method returns, whether a change behaves as intended, or what SQL a query produces, it writes a short script and runs it against the project's built assemblies, instead of adding a throwaway console project, test, or endpoint.
 
 ## Install
 
-1. Install `linqrunner` so it is on your PATH (see the [command-line tool's README](../cli/README.md#install)). The skill only describes how to use the tool; it does not contain it.
-2. Copy the `linqrunner` folder to one of the places Claude Code loads skills from:
+In Claude Code (2.1.275 or later), run:
 
-   | Scope | Location |
-   | --- | --- |
-   | Every project on this machine | `~/.claude/skills/linqrunner/` |
-   | One repository, shared with its team | `<repository>/.claude/skills/linqrunner/` |
+```text
+/plugin install linqrunner --marketplace NicoARD/another-linq-tool
+```
 
-   ```powershell
-   Copy-Item -Recurse skill/linqrunner "$env:USERPROFILE\.claude\skills\linqrunner"
-   ```
+or from a terminal:
+
+```powershell
+claude plugin install linqrunner --marketplace NicoARD/another-linq-tool
+```
+
+Update it later with `claude plugin update linqrunner@another-linq-tool`.
+
+The skill does not contain the `linqrunner` command. When the command is missing, Claude installs it with `dotnet tool install --global linqrunner` the first time the skill is used; that needs the .NET 8 SDK or newer (see the [command-line tool's README](../cli/README.md#install)).
+
+For claude.ai or the Claude desktop app, zip the `skills/linqrunner` folder and upload it under **Customize > Skills**.
+
+### By hand
+
+Copy the `skills/linqrunner` folder to one of the places Claude Code loads skills from:
+
+| Scope | Location |
+| --- | --- |
+| Every project on this machine | `~/.claude/skills/linqrunner/` |
+| One repository, shared with its team | `<repository>/.claude/skills/linqrunner/` |
+
+```powershell
+Copy-Item -Recurse skill/skills/linqrunner "$env:USERPROFILE\.claude\skills\linqrunner"
+```
 
 Start a new Claude Code session afterwards. Claude picks the skill up on its own when a task calls for it; you can also ask for it by name ("use linqrunner to check what this returns").
 
@@ -31,4 +50,4 @@ Scripts run your application's real code with your permissions. The cautions in 
 
 ## Changing the skill
 
-Edit `SKILL.md` and copy it over the installed one. When the command-line tool gains or changes a directive or option, update the skill's tables with it; the skill restates them so Claude does not need this repository to use the tool.
+Edit `SKILL.md`. The plugin's version in `.claude-plugin/plugin.json` is kept equal to the command-line tool's, and people who installed the plugin get the new text when that number changes; a hand-copied skill is replaced by copying the file again. When the command-line tool gains or changes a directive or option, update the skill's tables with it; the skill restates them so Claude does not need this repository to use the tool.

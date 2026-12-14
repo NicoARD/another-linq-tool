@@ -46,7 +46,7 @@ The [command-line guide](cli/README.md) covers every option, installing `linqrun
 
 **In VS Code:** [install Another LINQ Tool from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. Its [user guide](extension/README.md) covers saved profiles, collections, notebooks, and settings.
 
-**With Claude:** install the tool, then copy the skill as described in [skill/README.md](skill/README.md).
+**With Claude:** in Claude Code, run `/plugin install linqrunner --marketplace NicoARD/another-linq-tool`. The skill installs the tool itself when it is missing; [skill/README.md](skill/README.md) has the details.
 
 ## Scripts
 
@@ -150,7 +150,7 @@ CI runs `npm test`, `npm run test:stateful`, the command-line tests, and `npm ru
 runner/LinqRunner/     The engine: Roslyn execution, loading, services, DbContext, JSON-RPC server
 cli/LinqRunner.Cli/    linqrunner command-line tool, hosting the engine in-process
 cli/test/              Command-line smoke tests
-skill/linqrunner/      Claude skill that drives the command-line tool
+skill/                 Claude plugin with the skill that drives the command-line tool
 extension/             VS Code extension: editor integration, notebooks, profiles, and results
 extension/scripts/     Build, format tests, native integration tests, and package checks
 fixtures/TestModel/    Example model assembly used by the samples and tests
