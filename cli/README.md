@@ -11,6 +11,11 @@ It replaces the throwaway console app, scratch test, or temporary endpoint you w
 Services.GetRequiredService<PlaceOrderHandler>().Handle(new PlaceOrder(42))
 ```
 
+- **Runs your application's real code.** `@project` builds the application and `@host` gives the script the services and configuration from its own `Program.cs`, without starting it.
+- **Queries the database through your model.** `Db` is your EF Core `DbContext`; `--sql` shows the SQL each query ran, and `--rollback` undoes whatever the script wrote.
+- **Shows you what is there.** `--describe` lists the tables, services, and types a script can use, so you do not have to look names up in the source.
+- **Fits a terminal or a pipeline.** Output as text, Markdown, CSV, or JSON, script from a file or standard input, and exit codes that tell success from a failed script. Repeat runs take a fraction of a second.
+
 The same scripts run in VS Code with the [Another LINQ Tool extension](https://github.com/NicoARD/another-linq-tool/blob/master/extension/README.md), and [Claude can write and run them](https://github.com/NicoARD/another-linq-tool/blob/master/skill/README.md) while it works on your code. All three use one engine, so a script gives the same result in each.
 
 ```text
