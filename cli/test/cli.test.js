@@ -155,6 +155,29 @@ test('@host takes the services from the application startup without running past
     assert.equal(overridden.out, 'hello from Development, Ada (Development) | False | mine.sqlite\n');
 });
 
+test('@project builds to a folder of its own while the application is running', { skip: process.platform !== 'win32' }, async () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const first = run(['-', '--project', app], '1');
+    assert.equal(first.code, 0, first.err);
+    assert.doesNotMatch(first.err, /is running/);
+
+    // A running application holds its assemblies the way this does: open, and not shared for writing.
+    const assembly = path.join(app, 'bin', 'Debug', 'net9.0', 'TestApp.dll');
+    const holder = require('node:child_process').spawn('powershell', ['-NoProfile', '-Command',
+        `$f = [IO.File]::Open('${assembly}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 120`]);
+    try {
+        await new Promise((resolve, reject) => { holder.stdout.once('data', resolve); holder.once('exit', reject); });
+        const result = run(['-', '--project', app, '--host'],
+            'Services.GetRequiredService<TestApp.GreetCustomerHandler>().Handle(new TestApp.GreetCustomer(1))');
+        assert.equal(result.code, 0, result.err);
+        assert.match(result.err, /note: TestApp is running and holds its build output, so it was built to .*obj\/linqrunner\//);
+        assert.match(result.out, /hello from Development, Ada/);
+        assert.ok(fs.existsSync(path.join(app, 'obj', 'linqrunner', 'TestApp.dll')));
+    } finally {
+        holder.kill();
+    }
+});
+
 test('@host explains itself when no referenced assembly is an application', () => {
     const result = run(['-', '--host', '--project', path.join(root, 'fixtures', 'TestModel')], '1');
     assert.equal(result.code, 2);

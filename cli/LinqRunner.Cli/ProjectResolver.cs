@@ -43,6 +43,20 @@ internal static class ProjectResolver
             throw new ProjectException($"{Path.GetFileName(path)} produces '{Path.GetFileName(targetPath)}', which is not a .NET assembly a script can load.");
         }
 
+        if (build && IsLocked(targetPath))
+        {
+            // The application is running from its build output, so a normal build could not replace
+            // those files. Build to a folder of this tool's own instead: the script still sees the
+            // current code, and the running application is left alone.
+            var privateOutput = Path.Combine(Path.GetDirectoryName(path)!, "obj", "linqrunner").Replace('\\', '/') + "/";
+            properties = [.. properties, $"-p:OutDir={privateOutput}"];
+            buildArguments.Add($"-p:OutDir={privateOutput}");
+            (targetPath, _) = Evaluate(path, properties);
+            log.WriteLine(
+                $"note: {Path.GetFileNameWithoutExtension(path)} is running and holds its build output, so it was built to {privateOutput} instead. " +
+                "The script uses the current code; the running application does not.");
+        }
+
         if (build)
         {
             if (verbose)
@@ -65,6 +79,30 @@ internal static class ProjectResolver
         }
 
         return targetPath;
+    }
+
+    // A loaded assembly cannot be opened for writing on Windows. Elsewhere a running application does
+    // not hold its files, and this is always false.
+    private static bool IsLocked(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static string FindProjectFile(string path)

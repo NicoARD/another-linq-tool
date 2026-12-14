@@ -20,6 +20,7 @@ export interface ProjectOptions {
 interface Evaluation {
     targetPath: string;
     buildArguments: string[];
+    properties: string[];
 }
 
 // project file + arguments + the file's timestamp -> where its output goes. Asking MSBuild takes
@@ -36,6 +37,19 @@ export async function resolveProject(
     if (!evaluation) {
         evaluation = await evaluateProject(file, project.args, options);
         evaluations.set(key, evaluation);
+    }
+
+    if (options.build && isLocked(evaluation.targetPath)) {
+        // The application is running from its build output, so a normal build could not replace those
+        // files. Build to a folder of this tool's own instead and leave the running application alone.
+        const privateOutput = `${path.join(path.dirname(file), 'obj', 'linqrunner').replace(/\\/g, '/')}/`;
+        const properties = [...evaluation.properties, `-p:OutDir=${privateOutput}`];
+        evaluation = {
+            targetPath: (await readOutput(file, properties, options)).targetPath,
+            buildArguments: [...evaluation.buildArguments, `-p:OutDir=${privateOutput}`],
+            properties,
+        };
+        options.log?.(`${path.basename(file)} is running and holds its build output, so it is built to ${privateOutput} instead.`);
     }
 
     if (options.build) {
@@ -76,7 +90,17 @@ async function evaluateProject(file: string, args: string[], options: ProjectOpt
     if (!/\.dll$/i.test(targetPath)) {
         throw new Error(`${path.basename(file)} produces '${path.basename(targetPath)}', which is not a .NET assembly a script can load.`);
     }
-    return { targetPath, buildArguments };
+    return { targetPath, buildArguments, properties };
+}
+
+/** A loaded assembly cannot be opened for writing on Windows; elsewhere this is always false. */
+function isLocked(file: string): boolean {
+    try {
+        fs.closeSync(fs.openSync(file, 'r+'));
+        return false;
+    } catch (error) {
+        return ['EBUSY', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
+    }
 }
 
 function findProjectFile(target: string): string {
