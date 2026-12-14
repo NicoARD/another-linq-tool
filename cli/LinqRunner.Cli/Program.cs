@@ -32,7 +32,10 @@ if (command.Has("help") || args.Length == 0)
 if (command.Has("version"))
 {
     var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-    Console.WriteLine($"linqrunner {version?.Split('+')[0]} (.NET {Environment.Version})");
+    // The build's commit follows the version, so two installs of one version can be told apart.
+    var parts = version?.Split('+') ?? [];
+    var commit = parts.Length > 1 && parts[1].Length >= 7 ? $"{parts[1][..7]}, " : string.Empty;
+    Console.WriteLine($"linqrunner {parts.FirstOrDefault()} ({commit}.NET {Environment.Version})");
     return ExitSuccess;
 }
 
