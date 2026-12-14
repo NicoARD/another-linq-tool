@@ -44,9 +44,11 @@ public sealed partial class ServiceHost
         listener.Start();
 
         // The application writes to the console while it starts (banners, bootstrap loggers). Keep that
-        // out of the script's result.
+        // out of the script's result: it is held back and shown only if startup fails, or sent to
+        // standard error when the application's logging was asked for.
         var originalOut = Console.Out;
-        Console.SetOut(Console.Error);
+        var startupOutput = new StringWriter();
+        Console.SetOut(request.KeepLogging ? Console.Error : TextWriter.Synchronized(startupOutput));
         Exception? startupFailure = null;
         var finished = new ManualResetEventSlim();
         var thread = new Thread(() =>
@@ -85,10 +87,18 @@ public sealed partial class ServiceHost
 
             if (listener.Host is { } host)
             {
+                if (!request.KeepLogging)
+                {
+                    SilenceStaticLoggers();
+                }
+
                 var rootProvider = (IServiceProvider)(HostInterface(host, "IHost").GetProperty("Services")!.GetValue(host)
                     ?? throw new InvalidOperationException("The application's host has no service provider."));
                 return CreateScoped(host, rootProvider);
             }
+
+            // Startup failed: what the application printed on the way is now worth reading.
+            Console.Error.Write(startupOutput.ToString());
 
             if (configureFailure is not null)
             {
@@ -174,7 +184,7 @@ public sealed partial class ServiceHost
 
             if (!request.KeepLogging)
             {
-                RemoveLoggingProviders(services, descriptorType);
+                RemoveLogging(services, descriptorType, add);
             }
 
             foreach (var configurator in request.Configurators)
@@ -188,18 +198,76 @@ public sealed partial class ServiceHost
     }
 
     // A real host logs to the console, which would bury the script's result under the application's
-    // log lines. ILogger<T> still resolves; it just has nowhere to write.
-    private static void RemoveLoggingProviders(object services, Type descriptorType)
+    // log lines. ILogger<T> still resolves; it just has nowhere to write. Removing the providers is
+    // enough for the built-in logging. A library that replaces the logger factory (Serilog's UseSerilog,
+    // NLog) keeps its own sinks, so the factory is replaced by one that discards, and so is Serilog's own
+    // ILogger service for the classes that inject it directly.
+    private static void RemoveLogging(object services, Type descriptorType, MethodInfo add)
     {
         var serviceType = descriptorType.GetProperty("ServiceType")!;
         var removeAt = typeof(IList<>).MakeGenericType(descriptorType).GetMethod("RemoveAt")!;
+        var instanceConstructor = descriptorType.GetConstructor([typeof(Type), typeof(object)])!;
         var descriptors = ((System.Collections.IEnumerable)services).Cast<object>().ToList();
+        var replacements = new Dictionary<Type, object>();
         for (var index = descriptors.Count - 1; index >= 0; index--)
         {
-            if (((Type)serviceType.GetValue(descriptors[index])!).FullName == "Microsoft.Extensions.Logging.ILoggerProvider")
+            var type = (Type)serviceType.GetValue(descriptors[index])!;
+            switch (type.FullName)
             {
-                removeAt.Invoke(services, [index]);
+                case "Microsoft.Extensions.Logging.ILoggerProvider":
+                    removeAt.Invoke(services, [index]);
+                    break;
+                case "Microsoft.Extensions.Logging.ILoggerFactory":
+                    removeAt.Invoke(services, [index]);
+                    if (type.Assembly.GetType("Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory")
+                        ?.GetField("Instance")?.GetValue(null) is { } nullFactory)
+                    {
+                        replacements[type] = nullFactory;
+                    }
+
+                    break;
+                case "Serilog.ILogger" when SilentSerilogLogger(type.Assembly) is { } silent:
+                    removeAt.Invoke(services, [index]);
+                    replacements[type] = silent;
+                    break;
             }
+        }
+
+        foreach (var (type, instance) in replacements)
+        {
+            add.Invoke(services, [instanceConstructor.Invoke([type, instance])]);
+        }
+    }
+
+    // Code that logs through Serilog's static Log class writes wherever the application's startup
+    // pointed it, usually the console.
+    private static void SilenceStaticLoggers()
+    {
+        try
+        {
+            var serilog = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "Serilog");
+            if (serilog is not null && SilentSerilogLogger(serilog) is { } silent)
+            {
+                serilog.GetType("Serilog.Log")?.GetProperty("Logger")?.SetValue(null, silent);
+            }
+        }
+        catch
+        {
+            // Quieter output is a convenience; never fail a run over it.
+        }
+    }
+
+    // A logger with no sinks.
+    private static object? SilentSerilogLogger(Assembly serilog)
+    {
+        try
+        {
+            var configuration = serilog.GetType("Serilog.LoggerConfiguration");
+            return configuration?.GetMethod("CreateLogger", Type.EmptyTypes)?.Invoke(Activator.CreateInstance(configuration), null);
+        }
+        catch
+        {
+            return null;
         }
     }
 

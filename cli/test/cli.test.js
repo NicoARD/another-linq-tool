@@ -138,6 +138,12 @@ test('@host takes the services from the application startup without running past
     const development = runIn([]);
     assert.equal(development.code, 0, development.err);
     assert.equal(development.out, 'hello from Development, Ada (Development) | False | testapp.sqlite\n');
+    // The application logs through Serilog to the console, at startup and in the handler. None of it
+    // reaches the result or standard error unless --logs asks for it.
+    assert.doesNotMatch(development.err, /TestApp is starting|INF|WRN/);
+    const logged = runIn(['--logs']);
+    assert.match(logged.out, /Greeting customer 1[\s\S]*Executed DbCommand/);
+    assert.match(logged.err, /TestApp is starting/);
     // The application ran from its own folder, so its relative database path landed there, not here.
     assert.equal(fs.existsSync(path.join(dir, 'testapp.sqlite')), false);
 
