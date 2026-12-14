@@ -86,11 +86,12 @@ A class library with no `Program.cs` needs only `@project`. If `@host` reports t
 4. **Read the outcome.** Exit code 0: the result is on standard output. 1: the script failed, with a compile error (`<stdin>(line,col): error CS…`) or an exception on standard error; fix the script, or you have found the bug. 2: setup failed (a path, a build error, a service that would not load); fix the settings. Add `-v` for stack traces.
 5. **Show the user** what you ran and what came back (see "Showing results").
 
-**Keeping it quick.** Each run takes a few seconds: the build check, then the application starting.
+**Keeping it quick.** The first run in a project takes a few seconds. It leaves a background process behind with the application loaded, so later runs take well under a second plus the build check. Nothing needs starting or stopping; the process ends by itself when idle and is replaced when a build changes the code.
 
 - Put related questions in one script with several `Dump()` calls instead of running one script per question.
 - Add `--no-build` when you have not edited the project's code since your last run. In a large solution the build check is the slowest part. Leave it off after any edit, or the script runs the old code.
 - Add `-q` to leave notes and warnings out of the output, so there is nothing to filter.
+- Static fields keep their values from one script to the next while the background process lives; services, `Db` and settings are fresh every run. When a result looks like it depends on an earlier script, or a script must read standard input, add `--no-server` to run in the foreground.
 
 Results go to standard output. Everything else goes to standard error: errors, warnings, `--sql` output, and the `rolled back` notice. Capture both (`2>&1`) when you need the SQL.
 
@@ -161,6 +162,8 @@ A script runs the application's actual code with the user's permissions against 
 | The application's log lines appear in the output | They are hidden unless `--logs` is given. If some still appear, the application writes to the console itself; ignore them or filter them out. |
 | The app failed during startup, or built no host | `@host` could not use this app. Read the reported exception (often a missing setting); otherwise switch to `@service` + `@appsettings`. |
 | A service cannot be resolved | With `@service`: a registration method is missing, add it. With `@host`: the app does not register it. |
+| `The background process ended before the script finished` | The script ended or crashed the process (`Environment.Exit`, a stack overflow). It may have run in part. Fix the script, or run it with `--no-server` to see the crash itself. |
+| A build or a delete fails because a file under the project is in use by `linqrunner` | A background process has a native library loaded. `linqrunner server stop` ends it; this is safe at any time. |
 | A relative file path points somewhere unexpected | With `@host` the app runs from its project folder. Without it (`@service`), it runs from your shell's current directory: run from the folder the app normally starts in. |
 
 ## Limits
