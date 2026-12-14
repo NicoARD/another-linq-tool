@@ -88,6 +88,10 @@ export interface DbOptions {
     /** Application configuration files and service registration methods (`Namespace.Type.Method`). */
     appSettings?: string[];
     services?: string[];
+    /** Take the services from the application's own startup, run from `contentRoot`. */
+    host?: boolean;
+    environment?: string;
+    contentRoot?: string;
 }
 
 export interface CompletionEntry {

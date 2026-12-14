@@ -388,6 +388,7 @@ Db.Customers.Where(c => c.IsActive)
 
 | Directive | Meaning |
 | --- | --- |
+| `@project <file or folder> [dotnet build arguments]` | Build a project and reference its output. Repeatable. |
 | `@assembly <path>` | Reference a DLL. Repeatable. |
 | `@package <id>[@version]` | Restore a NuGet package. Repeatable. |
 | `@context <type>` | The `DbContext` type exposed as `Db`. |
@@ -396,6 +397,8 @@ Db.Customers.Where(c => c.IsActive)
 | `@factory <Namespace.Type.Method>` | Custom `DbContext` factory method. |
 | `@appsettings <path>` | Configuration JSON file. Repeatable, later files override earlier ones. |
 | `@service <Namespace.Type.Method>` | Service registration method. Repeatable, run in order. |
+| `@host` | Take the services and configuration from the application's own startup (`Program.cs`), without starting it. |
+| `@environment <name>` | Hosting environment for `@host`. Default `Development`. |
 | `@framework <net10.0\|net11.0>` | .NET runtime. |
 | `@efcore <version>` | EF Core version. |
 
@@ -405,6 +408,9 @@ Rules:
 - Relative paths resolve from the script's folder (the workspace folder for an unsaved script).
 - A script with these directives and no `@profile` uses **only** its own settings; the active profile is ignored.
 - With `@profile <name>`, the directives extend that saved profile: repeatable ones are added, single-value ones replace the profile's.
+- `@project` builds the project each time the script is run or debugged, so the script never sees a stale build; arguments such as `-c Release` or `-f net9.0` choose which output. Completion never builds: it uses the last build.
+- With `@host` the application runs from its project folder, as with `dotnet run`. Its own log output is not shown. `@provider`, `@connection`, and `@factory` still replace the application's `DbContext` registration.
+- A profile file holds settings for every script in a repository: `.linqrunner/default.linq` in the script's folder or one above it applies when the script has no `@profile`, and `@profile <name>` uses `.linqrunner/<name>.linq` when that file exists, otherwise the saved profile of that name. Paths in a profile file are relative to the folder that contains `.linqrunner`. The `linqrunner` command-line tool reads the same files.
 - `@connection` puts the connection string in the file in plain text. Keep secrets in a saved profile and reference it with `@profile` instead.
 
 Collections and notebooks keep using the profile chosen in their toolbar.

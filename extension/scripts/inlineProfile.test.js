@@ -88,20 +88,39 @@ test('a script factory replaces the base context', () => {
     assert.equal(profile.contextFactoryType, 'App.Factory');
 });
 
-test('@host reports that it needs the command-line tool', () => {
-    const { parseScriptHeader } = require('../out/inlineProfile');
-    const header = parseScriptHeader('@assembly App.dll\n@host\n@environment Staging\n1');
-    assert.equal(header.errors.length, 2);
-    assert.match(header.errors[0], /@host and @environment are only supported/);
-    assert.deepEqual(header.inline.assemblies, ['App.dll']);
-    assert.ok(!header.body.includes('@host'));
+test('@host, @environment and @project are read like the command-line tool reads them', () => {
+    const { parseScriptHeader, applyInlineProfile } = require('../out/inlineProfile');
+    const text = '@project "../My App" -c Release\n@host\n@environment Staging\n@namespace App\n1';
+    const header = parseScriptHeader(text);
+    assert.deepEqual(header.errors, []);
+    assert.equal(header.body.length, text.length);
+    assert.ok(!/@project|@host|@environment/.test(header.body));
+    assert.ok(header.body.includes('@namespace App'));
+    assert.deepEqual(header.inline.projects, [{ path: '../My App', args: ['-c', 'Release'] }]);
+    assert.equal(header.inline.host, true);
+    assert.equal(header.inline.environment, 'Staging');
+
+    const profile = applyInlineProfile(undefined, header.inline, path.resolve('/repo/scripts'), () => true);
+    assert.deepEqual(profile.projects, [{ path: path.resolve('/repo/My App'), args: ['-c', 'Release'] }]);
+    assert.equal(profile.host, true);
+    assert.equal(profile.environment, 'Staging');
 });
 
-test('@project reports that it needs the command-line tool', () => {
-    const { parseScriptHeader } = require('../out/inlineProfile');
-    const text = '@project ../App -c Release\n@namespace App\n1';
-    const header = parseScriptHeader(text);
-    assert.match(header.errors[0], /@project is only supported by the linqrunner command-line tool/);
-    assert.equal(header.body.length, text.length);
-    assert.ok(!header.body.includes('@project'));
+test('a profile file is found in the script folder or above it and supplies its namespaces', () => {
+    const { findProfileFile, headerNamespaces } = require('../out/inlineProfile');
+    const wanted = path.join(path.resolve('/repo'), '.linqrunner', 'default.linq');
+    const found = findProfileFile('default', path.resolve('/repo/scripts/deep'), file => file === wanted);
+    assert.deepEqual(found, { file: wanted, baseDir: path.resolve('/repo') });
+    assert.equal(findProfileFile('other', path.resolve('/repo/scripts'), file => file === wanted), undefined);
+    assert.deepEqual(headerNamespaces('@project App\r\n// @namespace App.Data\r\n@namespace App\r\n'), ['App.Data', 'App']);
+});
+
+test('project build arguments become MSBuild properties and a loadable framework is chosen', () => {
+    const { msbuildProperties, pickFramework } = require('../out/projectResolver');
+    assert.deepEqual(
+        msbuildProperties(['-c', 'Release', '--framework=net9.0', '-p:Foo=1', '--no-restore']),
+        ['-p:Configuration=Release', '-p:TargetFramework=net9.0', '-p:Foo=1']);
+    assert.throws(() => msbuildProperties(['-c']), /needs a value/);
+    assert.equal(pickFramework(['netstandard2.0', 'net8.0', 'net11.0', 'net9.0-windows'], 10), 'net9.0-windows');
+    assert.equal(pickFramework(['net48'], 10), undefined);
 });

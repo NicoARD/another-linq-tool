@@ -11,6 +11,11 @@ export interface InlineProfile {
     packages: string[];
     appSettings: string[];
     services: string[];
+    /** `@project` references: a project file or folder, and the `dotnet build` arguments after it. */
+    projects?: ProjectReference[];
+    /** `@host`: take the services from the application's own startup. */
+    host?: boolean;
+    environment?: string;
     targetFramework?: ProfileTargetFramework;
     efCoreVersion?: string;
     context?: string;
@@ -18,6 +23,11 @@ export interface InlineProfile {
     connectionString?: string;
     contextFactoryType?: string;
     contextFactoryMethod?: string;
+}
+
+export interface ProjectReference {
+    path: string;
+    args: string[];
 }
 
 export interface ScriptHeader {
@@ -36,7 +46,7 @@ const RUNNER_DIRECTIVES = new Set(['kind', 'query', 'namespace']);
 /** Directives that build a profile, with the names used in completion and documentation. */
 export const INLINE_DIRECTIVES = [
     'assembly', 'package', 'context', 'provider', 'connection', 'factory',
-    'appsettings', 'service', 'framework', 'efcore',
+    'appsettings', 'service', 'framework', 'efcore', 'project', 'host', 'environment',
 ] as const;
 
 const ALIASES: Record<string, string> = { connectionstring: 'connection' };
@@ -71,12 +81,11 @@ export function parseScriptHeader(text: string): ScriptHeader {
             const rawName = directive?.[1].toLowerCase() ?? '';
             const name = ALIASES[rawName] ?? rawName;
             const value = directive?.[2].trim() ?? '';
-            if ((directive && (name === 'project' || name === 'environment')) || /^(?:\/\/[ \t]*)?@host$/i.test(trimmed)) {
-                // Building a project needs the command-line tool; say so instead of a compile error.
+            if (/^(?:\/\/[ \t]*)?@host$/i.test(trimmed)) {
+                // @host takes no value.
                 body = body.slice(0, offset) + line.replace(/[^\r\n]/g, ' ') + body.slice(offset + line.length);
-                header.errors.push(name === 'project'
-                    ? '@project is only supported by the linqrunner command-line tool. In VS Code, use @assembly with the built DLL.'
-                    : '@host and @environment are only supported by the linqrunner command-line tool. In VS Code, use @service and @appsettings.');
+                hasInline = true;
+                inline.host = true;
                 offset += rawLine.length;
                 continue;
             }
@@ -123,6 +132,16 @@ function applyDirective(inline: InlineProfile, name: string, value: string): str
         case 'package': inline.packages.push(value); break;
         case 'appsettings': inline.appSettings.push(value); break;
         case 'service': inline.services.push(value); break;
+        case 'environment': inline.environment = value; break;
+        case 'host': inline.host = true; break;
+        case 'project': {
+            const tokens = splitArguments(value);
+            if (tokens.length === 0 || !tokens[0]) {
+                return '@project needs a project file or folder.';
+            }
+            (inline.projects ??= []).push({ path: tokens[0], args: tokens.slice(1) });
+            break;
+        }
         case 'context': inline.context = value; break;
         case 'provider': inline.provider = value.toLowerCase(); break;
         case 'connection': inline.connectionString = value; break;
@@ -144,6 +163,58 @@ function applyDirective(inline: InlineProfile, name: string, value: string): str
         }
     }
     return undefined;
+}
+
+/** Splits on whitespace; a value with spaces is written in double quotes. */
+function splitArguments(value: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+    let quoted = false;
+    let started = false;
+    for (const character of value) {
+        if (character === '"') {
+            quoted = !quoted;
+            started = true;
+        } else if (/\s/.test(character) && !quoted) {
+            if (started) {
+                tokens.push(current);
+                current = '';
+                started = false;
+            }
+        } else {
+            current += character;
+            started = true;
+        }
+    }
+    if (started) {
+        tokens.push(current);
+    }
+    return tokens;
+}
+
+/** Namespaces a profile file imports with `@namespace`, which every script using it inherits. */
+export function headerNamespaces(text: string): string[] {
+    return [...text.matchAll(/^[ \t]*(?:\/\/[ \t]*)?@namespace[ \t]+(\S+)[ \t]*$/gim)].map(match => match[1]);
+}
+
+/**
+ * Finds the profile file `.linqrunner/<name>.linq` in `startDir` or a folder above it. Returns the
+ * file and the folder its relative paths resolve against (the one that holds `.linqrunner`).
+ */
+export function findProfileFile(
+    name: string,
+    startDir: string,
+    exists: (file: string) => boolean = fs.existsSync,
+): { file: string; baseDir: string } | undefined {
+    for (let directory = path.resolve(startDir); ; directory = path.dirname(directory)) {
+        const file = path.join(directory, '.linqrunner', `${name}.linq`);
+        if (exists(file)) {
+            return { file, baseDir: directory };
+        }
+        if (path.dirname(directory) === directory) {
+            return undefined;
+        }
+    }
 }
 
 /**
@@ -184,6 +255,13 @@ export function applyInlineProfile(
         bypassQueryFilters: base?.bypassQueryFilters,
         appSettings: unique([...(base?.appSettings ?? []), ...inline.appSettings.map(absolute)]),
         services: unique([...(base?.services ?? []), ...inline.services]),
+        projects: [
+            ...(base?.projects ?? []),
+            ...(inline.projects ?? []).map(project => ({ path: absolute(project.path), args: project.args })),
+        ],
+        host: Boolean(base?.host || inline.host),
+        environment: inline.environment ?? base?.environment,
+        contentRoot: base?.contentRoot,
     };
 }
 

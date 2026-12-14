@@ -41,3 +41,27 @@ test('a non-cooperative notebook submission can be cancelled without affecting a
         clearTimeout(timer); cancellation.dispose(); client.dispose(); other.dispose();
     }
 });
+test('@project builds the application and @host takes its services, as the command-line tool does', async () => {
+    const { resolveProject } = require('../out/projectResolver');
+    const app = path.resolve(__dirname, '../../fixtures/TestApp');
+    const assembly = await resolveProject({ path: app, args: [] }, { build: true, dotnetPath: 'dotnet', maxFrameworkMajor: 10 });
+    assert.match(assembly, /TestApp\.dll$/);
+    // Typing must not start a build: the second lookup only asks where the output is.
+    assert.equal(await resolveProject({ path: app, args: [] }, { build: false, dotnetPath: 'dotnet', maxFrameworkMajor: 10 }), assembly);
+
+    const environment = { ...process.env };
+    delete environment.ASPNETCORE_ENVIRONMENT;
+    delete environment.DOTNET_ENVIRONMENT;
+    const client = new RunnerClient('dotnet', [path.resolve(__dirname, '../../runner/LinqRunner/bin/Debug/net8.0/LinqRunner.dll')], () => {}, undefined, environment);
+    const db = { context: 'TestModel.TestDbContext', host: true, contentRoot: app };
+    const source = 'Services.GetRequiredService<GreetCustomerHandler>().Handle(new GreetCustomer(1)) + " | " + StartupMarker.RanPastBuild';
+    try {
+        const result = await client.execute(source, 100, [assembly], ['TestApp'], [], db, CancellationToken.None);
+        assert.equal(result.status, 'success', JSON.stringify(result));
+        assert.equal(result.value.text, 'hello from Development, Ada (Development) | False');
+        const staged = await client.execute(source, 100, [assembly], ['TestApp'], [], { ...db, environment: 'Staging' }, CancellationToken.None);
+        assert.match(staged.value.text, /\(Staging\)/);
+        const completed = await client.complete('Services.', 9, [assembly], ['TestApp'], [], db, false, CancellationToken.None);
+        assert.ok(completed.items.some(item => item.label === 'GetRequiredService'), completed.error);
+    } finally { client.dispose(); }
+});

@@ -5,7 +5,8 @@ import * as vscode from 'vscode';
 import { ExecuteResult, RunnerClient } from './runnerClient';
 import { ResultPanel } from './resultPanel';
 import { ProfileManager, ResolvedProfile } from './profiles';
-import { applyInlineProfile, INLINE_DIRECTIVES, parseScriptHeader } from './inlineProfile';
+import { applyInlineProfile, findProfileFile, headerNamespaces, INLINE_DIRECTIVES, parseScriptHeader } from './inlineProfile';
+import { resolveProject } from './projectResolver';
 import { ConfigPanel } from './configPanel';
 import { resolveManagedRunner, selectRunnerFramework } from './runtimeManager';
 import { registerLanguageModelTools } from './lmTools';
@@ -219,6 +220,9 @@ async function provideCompletionItems(
             efCoreVersion: profile?.efCoreVersion,
             appSettings: profile?.appSettings,
             services: profile?.services,
+            host: profile?.host,
+            environment: profile?.environment,
+            contentRoot: profile?.contentRoot,
         },
         Boolean(namespaceDirective || xmlNamespace),
         cancellationToken,
@@ -373,20 +377,86 @@ function scriptBaseDir(document?: vscode.TextDocument): string | undefined {
 }
 
 /**
- * Resolves the profile a script runs with. `@profile` (or the override) selects a saved profile and
- * the script's own profile directives are layered on top. A script that only has its own directives
- * runs with exactly those, ignoring the active profile.
+ * Resolves the profile a script runs with, the way the command-line tool does. A profile file
+ * (`.linqrunner/<name>.linq` in the script's folder or one above it; `default` when the script names
+ * none) or else a saved profile is the base, and the script's own directives are layered on top. A
+ * script that only has its own directives runs with exactly those, ignoring the active profile.
+ * `@project` references are built when `build` is set, and their output is referenced either way.
  */
 async function resolveScriptProfile(
     text: string,
     baseDir: string | undefined,
     profileOverride?: string,
+    build = false,
+    cancellationToken?: vscode.CancellationToken,
 ): Promise<{ profile?: ResolvedProfile; profileName?: string; body: string; errors: string[] }> {
     const header = parseScriptHeader(text);
+    const errors = [...header.errors];
     const profileName = profileOverride?.trim() || header.profileName;
-    const base = profileName || !header.inline ? await profiles.resolveActive(profileName) : undefined;
-    const profile = header.inline ? applyInlineProfile(base, header.inline, baseDir) : base;
-    return { profile, profileName, body: header.body, errors: header.errors };
+    const profileFile = baseDir ? findProfileFile(profileName ?? 'default', baseDir) : undefined;
+    let base: ResolvedProfile | undefined;
+    if (profileFile) {
+        const fileText = fs.readFileSync(profileFile.file, 'utf8');
+        const fileHeader = parseScriptHeader(fileText);
+        errors.push(...fileHeader.errors);
+        base = {
+            ...applyInlineProfile(undefined, fileHeader.inline ?? { assemblies: [], packages: [], appSettings: [], services: [] }, profileFile.baseDir),
+            name: profileName ?? 'default',
+            imports: headerNamespaces(fileText),
+        };
+    } else if (profileName || !header.inline) {
+        base = await profiles.resolveActive(profileName);
+    }
+
+    let profile = header.inline ? applyInlineProfile(base, header.inline, baseDir) : base;
+    if (profile && errors.length === 0 && (profile.projects?.length || profile.host)) {
+        try {
+            profile = await resolveProjects(profile, build, cancellationToken);
+        } catch (err) {
+            errors.push(err instanceof Error ? err.message : String(err));
+        }
+    }
+    return { profile, profileName, body: header.body, errors };
+}
+
+/** Adds the output of the profile's `@project` references to its assemblies and settles the content root. */
+async function resolveProjects(
+    profile: ResolvedProfile,
+    build: boolean,
+    cancellationToken?: vscode.CancellationToken,
+): Promise<ResolvedProfile> {
+    const abort = new AbortController();
+    const subscription = cancellationToken?.onCancellationRequested(() => abort.abort());
+    const projects = profile.projects ?? [];
+    const outputs: string[] = [];
+    try {
+        for (const project of projects) {
+            outputs.push(await resolveProject(project, {
+                build,
+                dotnetPath: vscode.workspace.getConfiguration('linqRunner').get<string>('dotnetPath', 'dotnet'),
+                maxFrameworkMajor: profile.targetFramework ? Number(/\d+/.exec(profile.targetFramework)![0]) : 10,
+                log: message => output.appendLine(message),
+                signal: abort.signal,
+            }));
+        }
+    } finally {
+        subscription?.dispose();
+    }
+
+    const built = outputs.filter(file => fs.existsSync(file));
+    const assemblies = [...new Set([...built, ...profile.assemblies])];
+    // Under @host the application runs from its project folder, as with `dotnet run`; without a
+    // project, from the folder of its first assembly.
+    const firstProject = projects[0]?.path;
+    const contentRoot = firstProject
+        ? (fs.statSync(firstProject).isDirectory() ? firstProject : path.dirname(firstProject))
+        : assemblies.length > 0 ? path.dirname(assemblies[0]) : undefined;
+    return {
+        ...profile,
+        assemblies,
+        missing: [...profile.missing, ...outputs.filter(file => !built.includes(file))],
+        contentRoot,
+    };
 }
 
 function fingerprintAssemblies(assemblies: readonly string[]): (string | number)[][] {
@@ -485,7 +555,7 @@ async function executeScript(
     baseDir: string | undefined = scriptBaseDir(),
 ): Promise<{ result: ExecuteResult; profileName?: string; warnings: string[] }> {
     const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
-    const parsed = await resolveScriptProfile(text, baseDir, profileOverride);
+    const parsed = await resolveScriptProfile(text, baseDir, profileOverride, true, cancellationToken);
     if (parsed.errors.length > 0) {
         throw new Error(parsed.errors.join(' '));
     }
@@ -532,6 +602,9 @@ async function executeScript(
             bypassQueryFilters: profile?.bypassQueryFilters,
             appSettings: profile?.appSettings,
             services: profile?.services,
+            host: profile?.host,
+            environment: profile?.environment,
+            contentRoot: profile?.contentRoot,
         },
         cancellationToken,
     );
@@ -547,7 +620,7 @@ async function debugCurrentFile(context: vscode.ExtensionContext): Promise<void>
     const rowLimit = vscode.workspace.getConfiguration('linqRunner').get<number>('rowLimit', 1000);
     const title = path.basename(editor.document.fileName);
     const documentText = editor.document.getText();
-    const { profile, profileName, body, errors } = await resolveScriptProfile(documentText, scriptBaseDir(editor.document));
+    const { profile, profileName, body, errors } = await resolveScriptProfile(documentText, scriptBaseDir(editor.document), undefined, true);
     if (errors.length > 0) {
         vscode.window.showErrorMessage(`Another LINQ Tool: ${errors.join(' ')}`);
         return;
@@ -602,6 +675,9 @@ async function debugCurrentFile(context: vscode.ExtensionContext): Promise<void>
                     bypassQueryFilters: profile?.bypassQueryFilters,
                     appSettings: profile?.appSettings,
                     services: profile?.services,
+                    host: profile?.host,
+                    environment: profile?.environment,
+                    contentRoot: profile?.contentRoot,
                 },
                 cancellationToken,
                 {

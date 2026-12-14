@@ -85,6 +85,13 @@ export interface ResolvedProfile {
     bypassQueryFilters?: boolean;
     appSettings: string[];
     services: string[];
+    /** Projects to build and reference, from `@project`; paths are absolute. */
+    projects?: { path: string; args: string[] }[];
+    /** Take the services from the application's own startup (`@host`). */
+    host?: boolean;
+    environment?: string;
+    /** Folder the application runs from under `@host`: the first project's, else the first assembly's. */
+    contentRoot?: string;
 }
 
 /** Manages user-configurable profiles in global User Settings and connection strings in Secret Storage. */

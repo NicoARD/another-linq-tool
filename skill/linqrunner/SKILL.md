@@ -121,5 +121,4 @@ A script runs the application's actual code with the user's permissions against 
 
 - Scripts run to completion and their console output is shown once they finish, ahead of the `Dump()` output whatever the order in the script, so this is not the way to host a long-running server or a quick HTTP endpoint. Call the handler behind the endpoint directly instead.
 - `@host` does not apply `launchSettings.json`, and nothing in the HTTP pipeline (`HttpContext`, middleware, the current user) exists. Supply what the code needs by hand.
-- `@project`, `@host`, and profile files belong to the command-line tool. A script meant to also run in the VS Code extension needs `@assembly` and `@service` instead.
 - Full option list: `linqrunner --help`.
