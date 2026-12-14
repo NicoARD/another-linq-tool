@@ -2,12 +2,12 @@
 
 Run and debug C# queries against your own code, packages, services, and EF Core models without creating a console application. Write a query, run it, and see values, objects, and tables, from VS Code or from a terminal.
 
-This repository holds three parts that share one execution engine:
+This repository holds an execution engine and three ways to use it:
 
 | Part | Folder | What it is |
 | --- | --- | --- |
 | **VS Code extension** | [extension/](extension/README.md) | Editor integration: run and debug scripts, collections and notebooks, profiles, IntelliSense, and a result panel. |
-| **Command-line tool** | [cli/](cli/README.md) | `linqrunner`: runs a script from a terminal or a build pipeline and prints the result as text or JSON. |
+| **Command-line tool** | [cli/](cli/README.md) | `linqrunner`: runs a script from a terminal or a build pipeline and prints the result as text, Markdown, CSV, or JSON. |
 | **Claude skill** | [skill/](skill/README.md) | Teaches Claude to use `linqrunner` to try out parts of a .NET project, instead of writing temporary test programs. |
 | **Runner** | [runner/](runner/README.md) | The engine: Roslyn compilation, assembly and NuGet loading, services and `DbContext` construction, SQL capture, and result serialization. |
 
@@ -45,6 +45,18 @@ A script can carry its own settings as directives, so the same file runs in both
 
 Db.Customers.Where(c => c.IsActive)
 ```
+
+To work against an application as it really runs, point at its project. `@project` builds it before each run, and `@host` gives the script the services and configuration from the application's own `Program.cs`, without starting it:
+
+```csharp
+@project ../src/MyApp
+@host
+@namespace MyApp.Orders
+
+Services.GetRequiredService<PlaceOrderHandler>().Handle(new PlaceOrder(42))
+```
+
+Put those directives once in `.linqrunner/default.linq` at the repository root and every script below it uses them, in VS Code and in the terminal. The [command-line guide](cli/README.md#profile-files) describes profile files, and `linqrunner --describe` lists the tables, services, and types a script can use.
 
 ## VS Code extension
 
@@ -153,7 +165,7 @@ Extension and runner checks run from the `extension` directory:
 | --- | --- |
 | `npm run compile` | TypeScript compilation |
 | `npm test` | Compilation and collection/notebook XML round-trip tests |
-| `npm run test:stateful` | Runner build and shared-state, restart, completion, and cancellation-isolation tests |
+| `npm run test:stateful` | Runner build and shared-state, restart, completion, cancellation-isolation, and `@project`/`@host` tests |
 | `npm run build:runner` | Publishes the bundled portable .NET runner |
 | `npm run test:integration` | Native VS Code notebook and debugger integration |
 | `npm run release:check` | Runner publish, extension compilation, VSIX packaging, and payload validation |
@@ -188,14 +200,14 @@ skill/linqrunner/      Claude skill that drives the command-line tool
 extension/             VS Code extension: editor integration, notebooks, profiles, and results
 extension/scripts/     Build, format tests, native integration tests, and package checks
 fixtures/TestModel/    Example model assembly used by the samples and tests
-fixtures/TestApp/      Small web application used by the command-line tests of @host
+fixtures/TestApp/      Small web application used by the tests of @project and @host
 examples/              Sample C# query scripts
 AnotherLinqTool.sln    Runner, command-line tool, and fixture
 ```
 
 The runner owns Roslyn compilation, dependency loading, service and DbContext construction, SQL capture, and bounded result serialization. The extension owns saved profiles, runtime selection, notebook persistence, source mapping, and presentation. The command-line tool owns argument parsing and text output. Application assemblies are reused within a runner process; dependency changes trigger process replacement rather than in-process unloading.
 
-Profile directives in a script (`@assembly`, `@service`, …) are parsed in two places that must stay in step: `runner/LinqRunner/Scripting/ScriptDirectives.cs` for the command-line tool, and `extension/src/inlineProfile.ts` for the extension, which needs them before it can choose a runtime and start a runner.
+Profile directives in a script (`@assembly`, `@service`, …) are parsed in two places that must stay in step: `runner/LinqRunner/Scripting/ScriptDirectives.cs` for the command-line tool, and `extension/src/inlineProfile.ts` for the extension, which needs them before it can choose a runtime and start a runner. Building a `@project` is likewise done twice, in `cli/LinqRunner.Cli/ProjectResolver.cs` and `extension/src/projectResolver.ts`.
 
 ## Samples
 
