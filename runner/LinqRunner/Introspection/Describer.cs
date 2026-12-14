@@ -14,6 +14,11 @@ public static class Describer
     private const int MaxTypesPerNamespace = 40;
     private const int MaxMatches = 12;
 
+    // Past these sizes the overview names things without detailing them, so that it stays short
+    // enough to read whole in a large solution. The detail is one --describe-type away.
+    private const int MaxTypesListed = 150;
+    private const int MaxSetsWithColumns = 30;
+
     private static readonly HashSet<string> NoiseMethods = new(StringComparer.Ordinal)
     {
         "Equals", "GetHashCode", "ToString", "GetType", "Deconstruct", "PrintMembers", "<Clone>$",
@@ -51,15 +56,27 @@ public static class Describer
             text.AppendLine("  none: no application assembly is referenced (add @project or @assembly)");
         }
 
+        var compact = types.Count > MaxTypesListed;
         foreach (var group in types.GroupBy(type => type.Namespace ?? "(global)").OrderBy(group => group.Key, StringComparer.Ordinal))
         {
+            if (compact)
+            {
+                text.AppendLine($"  {group.Key}  ({group.Count()})");
+                continue;
+            }
+
             var names = group.Select(type => Name(type)).OrderBy(name => name, StringComparer.Ordinal).ToList();
             var shown = string.Join(", ", names.Take(MaxTypesPerNamespace));
             text.AppendLine($"  {group.Key}: {shown}" + (names.Count > MaxTypesPerNamespace ? $", ... (+{names.Count - MaxTypesPerNamespace})" : string.Empty));
         }
 
         text.AppendLine();
-        text.Append("Members of a type: --describe-type <name>");
+        if (compact)
+        {
+            text.AppendLine($"{types.Count} types, so only the namespaces are listed. Types in a namespace: --describe-type <Namespace>");
+        }
+
+        text.Append("Members of a type: --describe-type <name> (repeatable)");
         return text.ToString();
     }
 
@@ -79,10 +96,21 @@ public static class Describer
         foreach (var set in sets)
         {
             var entity = set.PropertyType.GetGenericArguments()[0];
+            if (sets.Count > MaxSetsWithColumns)
+            {
+                text.AppendLine($"  Db.{set.Name}  ({Name(entity)})");
+                continue;
+            }
+
             var columns = entity.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(property => property.GetIndexParameters().Length == 0)
                 .Select(property => $"{property.Name}: {Name(property.PropertyType)}");
             text.AppendLine($"  Db.{set.Name}  ({Name(entity)})  {string.Join(", ", columns)}");
+        }
+
+        if (sets.Count > MaxSetsWithColumns)
+        {
+            text.AppendLine($"  {sets.Count} sets, so columns are left out. Columns of one: --describe-type <Entity>");
         }
     }
 
@@ -119,6 +147,32 @@ public static class Describer
     {
         // The application's own types first; then anything else that is loaded (a package's type, say).
         var candidates = assemblies.SelectMany(PublicTypes).ToList();
+
+        // A namespace lists its types by name; a trailing dot is accepted.
+        var wanted = filter.TrimEnd('.');
+        var inNamespace = candidates
+            .Where(type => !type.IsNested && string.Equals(type.Namespace, wanted, StringComparison.OrdinalIgnoreCase))
+            .Select(type => Name(type))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        if (inNamespace.Count > 0 && !candidates.Any(type => string.Equals(StripArity(type.Name), filter, StringComparison.OrdinalIgnoreCase)))
+        {
+            text.AppendLine($"namespace {wanted}  ({inNamespace.Count} types)");
+            text.AppendLine("  " + string.Join(", ", inNamespace));
+            var children = candidates
+                .Where(type => type.Namespace is { } name && name.StartsWith(wanted + ".", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(type => type.Namespace!)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group => $"{group.Key} ({group.Count()})")
+                .ToList();
+            if (children.Count > 0)
+            {
+                text.AppendLine("Namespaces below it: " + string.Join(", ", children));
+            }
+
+            return;
+        }
+
         var matches = Match(candidates, filter);
         if (matches.Count == 0)
         {

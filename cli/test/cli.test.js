@@ -215,6 +215,19 @@ test('--check compiles against the loaded settings without running the script', 
     assert.match(broken.err, /error CS0103/);
 });
 
+test('--describe-type lists a namespace, and --describe stays short for a large assembly', () => {
+    const listed = run(['--describe-type', 'TestApp', '--project', path.join(root, 'fixtures', 'TestApp')]);
+    assert.equal(listed.code, 0, listed.err);
+    assert.match(listed.out, /namespace TestApp\s+\(3 types\)\n\s+GreetCustomer, GreetCustomerHandler, StartupMarker/);
+
+    // Hundreds of public types: namespaces with counts, not every name.
+    const large = run(['--describe', '--assembly', path.join(path.dirname(cli), 'Microsoft.CodeAnalysis.dll')]);
+    assert.equal(large.code, 0, large.err);
+    assert.match(large.out, /Microsoft\.CodeAnalysis\s+\(\d+\)/);
+    assert.match(large.out, /only the namespaces are listed/);
+    assert.ok(large.out.length < 2000, `overview was ${large.out.length} characters`);
+});
+
 test('--rollback undoes what the script and the application services wrote', () => {
     const app = path.join(root, 'fixtures', 'TestApp');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));

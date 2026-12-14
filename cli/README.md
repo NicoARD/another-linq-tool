@@ -57,7 +57,7 @@ linqrunner - [options]            Read the script from standard input.
 | `--bypass-query-filters` | Ignore EF Core global query filters for reads. Works for a context built from `--provider` and for one the application registers with `AddDbContext`; not with `--factory`. |
 | `--check` | Load everything and compile the script, but do not run it. |
 | `--describe` | List what a script can use: `Db` and its sets, registered services, and public types. Needs no script. |
-| `--describe-type <name>` | Show the public members of the types matching a name. Repeatable. Needs no script. |
+| `--describe-type <name>` | Show the public members of the types matching a name, or the types in a namespace. Repeatable. Needs no script. |
 | `--rollback` | Run inside a transaction on `Db` and roll it back at the end, so database changes are not kept. |
 | `--limit <rows>` | Maximum rows shown for a sequence (default 1000). |
 | `--sql` | Also print the SQL that EF Core ran (to standard error). |
@@ -133,7 +133,7 @@ Db sets (ShopDbContext)
 ...
 ```
 
-`--describe-type OrderService` prints a type's constructors, properties, and methods. `--check` goes one step further for a finished script: it loads the assemblies, builds the services and the context, and compiles the script, then stops, so mistakes show up without any of the script's code running.
+`--describe-type OrderService` prints a type's constructors, properties, and methods, and `--describe-type Shop.Orders` lists the types in that namespace. In a large solution `--describe` names the namespaces and sets without detailing them, so it stays short enough to read. `--check` goes one step further for a finished script: it loads the assemblies, builds the services and the context, and compiles the script, then stops, so mistakes show up without any of the script's code running.
 
 ## Trying code that writes
 

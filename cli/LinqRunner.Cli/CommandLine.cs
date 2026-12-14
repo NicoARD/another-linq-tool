@@ -30,7 +30,7 @@ internal sealed class CommandLine
         new("bypass-query-filters", null, null, false, "Ignore EF Core global query filters for reads."),
         new("check", null, null, false, "Load everything and compile the script, but do not run it."),
         new("describe", null, null, false, "List what a script can use: globals, Db sets, services, and public types. Needs no script."),
-        new("describe-type", null, "name", true, "Show the public members of the types matching a name. Needs no script."),
+        new("describe-type", null, "name", true, "Show the public members of the types matching a name, or the types in a namespace. Needs no script."),
         new("rollback", null, null, false, "Run inside a transaction on Db and roll it back at the end, so database changes are not kept."),
         new("limit", null, "rows", false, "Maximum rows shown for a sequence (default 1000)."),
         new("sql", null, null, false, "Also print the SQL that EF Core ran."),
