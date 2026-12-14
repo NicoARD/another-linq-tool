@@ -42,6 +42,25 @@ What the lines mean:
 - `@context <type>` exposes that `DbContext` as `Db`, from the same scope as `Services`, so handlers and the script share one instance.
 - `@namespace <Namespace>` is a `using` for every script. Add one line for each namespace you expect to use often.
 
+**Make the profile fit the project.** A profile that only names the project leaves every script to rediscover the same things. As you learn them, add:
+
+- An `@namespace` line for each namespace scripts keep needing: the handlers, the messaging or mediator types, the request and response types, the security or tenant types.
+- Setup code below the directives. It runs before every script, so its variables and helper functions are available to each one. This is the place for whatever the application needs in order to behave as it does for a real request, such as acting as a known user in a known tenant:
+
+  ```csharp
+  // .linqrunner/default.linq
+  @project src/Shop.Api
+  @host
+  @context Shop.Data.ShopDbContext
+  @namespace Shop.Orders
+  @namespace Shop.Security
+
+  // Act as the seeded development admin, since no HTTP request supplies a user.
+  Services.GetRequiredService<ICurrentUserAccessor>().Set(userId: 1, tenantId: 1);
+  ```
+
+  Keep it quick and free of side effects, since it also runs for a one-line query, and tell the user what identity you put there.
+
 With `@host` the application runs from the project's folder, as it does under `dotnet run`, whatever folder you run `linqrunner` from. A relative path in its settings (`Data Source=app.db`) is therefore the same file the application itself uses.
 
 **When the application is already running** (the user has it up under `dotnet run`, a debugger, or an orchestrator), leave it running. `@project` notices that the build output is in use, builds to `obj/linqrunner/` in the project's folder instead, and says so in a `note:` line. The script uses your current code; the running application keeps the build it started with. `--no-build` skips building and uses the existing output, and `--assembly <path to App.dll> --host` works with no project at all; with both of those the script sees the last build, not your latest edits.
@@ -50,8 +69,9 @@ A class library with no `Program.cs` needs only `@project`. If `@host` reports t
 
 ## The routine
 
-1. **Look names up, do not guess them.** `linqrunner --describe-type OrderService` prints a type's constructors, properties, method signatures, and enum values; it is the lookup you will use most, and it can be repeated in one command (`--describe-type Order --describe-type OrderStatus`). `linqrunner --describe` gives the overview: the `Db` sets, the app's registered services, and the public types by namespace. Registrations a library makes in bulk (handlers, validators, example providers) appear as one line with a count, and `--describe-type <that interface>` lists them. In a large solution the overview lists namespaces with counts and sets without columns; `--describe-type <Namespace>` then lists the types in one namespace and `--describe-type <Entity>` the columns of one set. If the overview is still long, send it to a file outside the repository and search that. The first line of a `--describe-type` result is the type's full name, so it also tells you which `@namespace` line a type needs. One lookup is cheaper than a failed run.
-2. **Write the script and pipe it in**, so no file is left behind:
+1. **Read first, then look everything up in one go.** Read the code you are about to call (the handler, its request type, its validator), list every type the script will touch, and look them all up in a single command before writing anything. Each run costs a few seconds, so three guesses cost more than one lookup.
+2. **How to look names up.** `linqrunner --describe-type OrderService` prints a type's constructors, properties, method signatures, and enum values; it is the lookup you will use most, and it can be repeated in one command (`--describe-type Order --describe-type OrderStatus`). `linqrunner --describe` gives the overview: the `Db` sets, the app's registered services, and the public types by namespace. Registrations a library makes in bulk (handlers, validators, example providers) appear as one line with a count, and `--describe-type <that interface>` lists them. In a large solution the overview lists namespaces with counts and sets without columns; `--describe-type <Namespace>` then lists the types in one namespace and `--describe-type <Entity>` the columns of one set. If the overview is still long, send it to a file outside the repository and search that. The first line of a `--describe-type` result is the type's full name, so it also tells you which `@namespace` line a type needs. One lookup is cheaper than a failed run.
+3. **Write the script.** Pipe a short one in, so no file is left behind:
 
    ```bash
    linqrunner - --format markdown <<'EOF'
@@ -61,10 +81,16 @@ A class library with no `Program.cs` needs only `@project`. If `@host` reports t
    ```
 
    In PowerShell: `@' ... '@ | linqrunner - --format markdown`. Options go after the `-`.
-3. **Read the outcome.** Exit code 0: the result is on standard output. 1: the script failed, with a compile error (`<stdin>(line,col): error CS…`) or an exception on standard error; fix the script, or you have found the bug. 2: setup failed (a path, a build error, a service that would not load); fix the settings. Add `-v` for stack traces.
-4. **Show the user** what you ran and what came back (see "Showing results").
 
-Each run takes a few seconds, most of it the application starting. Put related questions in one script with several `Dump()` calls instead of running one script per question.
+   Put anything longer than a few lines in a scratch file outside the repository and run `linqrunner <file> --check` first. `--check` compiles without running, and fixing an error is then an edit to the file, not the whole script sent again. Run it from the application's folder or pass `--profile`, since a file outside the repository has no profile above it.
+4. **Read the outcome.** Exit code 0: the result is on standard output. 1: the script failed, with a compile error (`<stdin>(line,col): error CS…`) or an exception on standard error; fix the script, or you have found the bug. 2: setup failed (a path, a build error, a service that would not load); fix the settings. Add `-v` for stack traces.
+5. **Show the user** what you ran and what came back (see "Showing results").
+
+**Keeping it quick.** Each run takes a few seconds: the build check, then the application starting.
+
+- Put related questions in one script with several `Dump()` calls instead of running one script per question.
+- Add `--no-build` when you have not edited the project's code since your last run. In a large solution the build check is the slowest part. Leave it off after any edit, or the script runs the old code.
+- Add `-q` to leave notes and warnings out of the output, so there is nothing to filter.
 
 Results go to standard output. Everything else goes to standard error: errors, warnings, `--sql` output, and the `rolled back` notice. Capture both (`2>&1`) when you need the SQL.
 
