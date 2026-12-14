@@ -13,7 +13,7 @@ Use it to find out or to do something once. When a behaviour should stay verifie
 
 1. Check the tool: `linqrunner --version`. If it is missing, tell the user: it is a `dotnet tool` built from the AnotherLinqTool repository (see that repository's `cli/README.md`) and is not on NuGet.org. Ask before falling back to temporary code.
 2. Look for a `.linqrunner` folder at the repository root or in the folder of the service you are working on. If a profile for your application is there, the settings are already made: skip to step 4.
-3. Otherwise write `.linqrunner/default.linq`. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
+3. Otherwise write `.linqrunner/default.linq`. In a repository with one application it goes at the root. In one with several applications or services it goes in the folder of the one you are working on (`services/Orders/.linqrunner/default.linq`), never at the root, where it would apply to all of them. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
 
    ```csharp
    // .linqrunner/default.linq
@@ -23,8 +23,8 @@ Use it to find out or to do something once. When a behaviour should stay verifie
    @namespace Shop.Orders
    ```
 
-   Paths are relative to the repository root. Tell the user you created this file, in one line; it is theirs to commit or ignore.
-4. Confirm it loads and see what is available: `linqrunner --describe`.
+   Paths are relative to the folder that holds `.linqrunner`. Tell the user you created this file, in one line; it is theirs to commit or ignore.
+4. Confirm it loads and see what is available: `linqrunner --describe -v`. With `-v` the first line names the profile file in use, or says `profile none`.
 
 Every script run from inside the repository now uses these settings. This is what makes later runs quick and keeps mistakes out: the paths, the context name, and the build are decided once.
 
@@ -33,7 +33,7 @@ Every script run from inside the repository now uses these settings. This is wha
 - A `default.linq` inside each application's folder (`services/Orders/.linqrunner/default.linq`), used when you run `linqrunner` from inside that folder. Paths in it are relative to that folder.
 - Named profiles at the root (`.linqrunner/orders.linq`, `.linqrunner/billing.linq`), chosen with `--profile orders`.
 
-A profile is looked for in the script's folder and then each folder above it, and the nearest wins. A script piped in through `-` has no folder of its own, so the search starts in the shell's current directory: `cd` into the application's folder, or pass `--profile`.
+A profile is looked for in the script's folder and then each folder above it, and the nearest wins. Nothing else is ever picked up, so `--no-profile` is only needed to ignore a profile you know is there. A script piped in through `-` has no folder of its own, so the search starts in the shell's current directory: `cd` into the application's folder, or pass `--profile`.
 
 What the lines mean:
 
@@ -64,6 +64,15 @@ What the lines mean:
 With `@host` the application runs from the project's folder, as it does under `dotnet run`, whatever folder you run `linqrunner` from. A relative path in its settings (`Data Source=app.db`) is therefore the same file the application itself uses.
 
 **When the application is already running** (the user has it up under `dotnet run`, a debugger, or an orchestrator), leave it running. `@project` notices that the build output is in use, builds to `obj/linqrunner/` in the project's folder instead, and says so in a `note:` line. The script uses your current code; the running application keeps the build it started with. `--no-build` skips building and uses the existing output, and `--assembly <path to App.dll> --host` works with no project at all; with both of those the script sees the last build, not your latest edits.
+
+When you work against the built DLL like this, put those settings in the service's profile too, so that no run has to repeat them. `@assembly` takes the place of `@project`:
+
+```csharp
+// services/Orders/.linqrunner/default.linq
+@assembly src/Orders.Api/bin/Debug/net9.0/Orders.Api.dll
+@host
+@context Orders.Data.OrdersDbContext
+```
 
 A class library with no `Program.cs` needs only `@project`. If `@host` reports that the app builds no host or fails during startup, drop it and name the registration methods instead: `@service Shop.Infrastructure.DependencyInjection.AddInfrastructure` plus `@appsettings src/Shop.Api/appsettings.json`.
 
@@ -144,6 +153,7 @@ A script runs the application's actual code with the user's permissions against 
   ```
 
   Do not open the settings files to find this out; they hold the connection strings. If it looks like production or shared, stop and ask.
+- Keep secrets out of the output: whatever a script prints ends up in the conversation. Do not `Dump()` or return columns that hold keys, secrets, tokens, or password hashes. Select the columns you need, or show a length or a yes/no in place of the value.
 - Queries are always fine. Writing is for when the user asked for it (test data, a fix) or for a `--rollback` run. Anything that reaches outside the database, such as email, payments, queues, or external APIs, needs the user's go-ahead first, because a rollback does not undo it.
 - Read a method before calling it: a harmless-looking query method can still call `EnsureCreated`, `Migrate`, or `SaveChanges`. If the side effect is small and local (creating an empty development database), go ahead and say so in the reply; otherwise ask first or use `--rollback`.
 - `--check` compiles a script against the loaded settings without running it. It is worth the extra run before a script that writes and is not under `--rollback`; put the script in a scratch file outside the repository so the same text is checked and then run.
@@ -157,7 +167,8 @@ A script runs the application's actual code with the user's permissions against 
 | `Services` or `Db` does not exist | No `@host`/`@service`, or no `@context`, in effect. Check the profile was found with `-v`. |
 | Build failed | The project does not compile. Fix the code; the compiler output is in the message. |
 | Build failed with `file is locked by` / `MSB3026` / `MSB3027` | A running copy of the application holds the output and the automatic switch to `obj/linqrunner/` did not apply (another project's output is locked, say). Do not stop the user's application: use `--no-build`, or `--assembly <path to App.dll> --host`, and tell the user the script ran against the last build. |
-| A query returns no rows, or `Single`/`First` throws, where data exists | A global query filter, usually tenant or soft delete, with no tenant set. Add `--bypass-query-filters`. |
+| A query returns no rows, or `Single`/`First` throws, where data exists | A global query filter, usually tenant or soft delete, with no tenant set. Add `--bypass-query-filters`. For an empty sequence a `note:` line on standard error says when a filter applies to the entity, or that the rows are missing even with filters bypassed. |
+| An empty result shows a single `Value` column | The rows were collected as `List<object>`, so there is no type to take columns from. Use `var` with `ToList()`, or a typed list. |
 | `could not be translated` | The query uses a JSON or value-converted property, or a method EF Core cannot turn into SQL. Load the rows first (`ToListAsync`), then work in memory. |
 | The application's log lines appear in the output | They are hidden unless `--logs` is given. If some still appear, the application writes to the console itself; ignore them or filter them out. |
 | The app failed during startup, or built no host | `@host` could not use this app. Read the reported exception (often a missing setting); otherwise switch to `@service` + `@appsettings`. |
