@@ -20,7 +20,7 @@ Start a new Claude Code session afterwards. Claude picks the skill up on its own
 
 ## What Claude does with it
 
-- Sets a repository up once by writing a profile file, `.linqrunner/default.linq`, that names the startup project (`@project`), takes the application's own services (`@host`), and names its `DbContext` (`@context`). It tells you when it creates this file; commit it or ignore it as you prefer.
+- Sets a repository up once by writing a profile file, `.linqrunner/default.linq`, that names the startup project (`@project`), takes the application's own services (`@host`), and names its `DbContext` (`@context`). It tells you when it creates this file; commit it or ignore it as you prefer. In a repository with several applications it writes one profile per application.
 - Looks names up with `--describe` before writing a script, then pipes the script to `linqrunner -`, so nothing else is left in the repository.
 - Calls handlers and services with their real dependencies, queries the database and shows the SQL, adds test data, and tries code that writes under `--rollback` so the data is left as it was.
 - Uses it in place of a quick Python script for one-off calculations in a .NET repository.

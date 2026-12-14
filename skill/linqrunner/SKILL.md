@@ -5,15 +5,15 @@ description: Run C# against a .NET project's real code with the `linqrunner` com
 
 # linqrunner
 
-`linqrunner` runs a short C# script inside the user's application: it builds the project, starts the app's own dependency injection container and configuration without starting the app, and hands the script two globals, `Services` and `Db`. Whatever the codebase can do, a few lines can call, with real inputs and real data. Nothing is added to the repository and nothing needs cleaning up.
+`linqrunner` runs a short C# script inside the user's application: it builds the project, starts the app's own dependency injection container and configuration without starting the app, and hands the script two globals, `Services` and `Db`. Whatever the codebase can do, a few lines can call, with real inputs and real data. Scripts are piped in, so apart from one small settings file there is nothing to add to the repository and nothing to clean up.
 
 Use it to find out or to do something once. When a behaviour should stay verified, also write a real test.
 
 ## Set up once per repository
 
 1. Check the tool: `linqrunner --version`. If it is missing, tell the user: it is a `dotnet tool` built from the AnotherLinqTool repository (see that repository's `cli/README.md`) and is not on NuGet.org. Ask before falling back to temporary code.
-2. Look for `.linqrunner/default.linq` at the repository root. If it exists, the settings are already there: skip to step 4.
-3. Otherwise write it. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
+2. Look for a `.linqrunner` folder at the repository root or in the folder of the service you are working on. If a profile for your application is there, the settings are already made: skip to step 4.
+3. Otherwise write `.linqrunner/default.linq`. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
 
    ```csharp
    // .linqrunner/default.linq
@@ -28,6 +28,13 @@ Use it to find out or to do something once. When a behaviour should stay verifie
 
 Every script run from inside the repository now uses these settings. This is what makes later runs quick and keeps mistakes out: the paths, the context name, and the build are decided once.
 
+**A repository with several applications** needs one profile per application, not one for the repository. Either works:
+
+- A `default.linq` inside each application's folder (`services/Orders/.linqrunner/default.linq`), used when you run `linqrunner` from inside that folder. Paths in it are relative to that folder.
+- Named profiles at the root (`.linqrunner/orders.linq`, `.linqrunner/billing.linq`), chosen with `--profile orders`.
+
+A profile is looked for in the script's folder and then each folder above it, and the nearest wins. A script piped in through `-` has no folder of its own, so the search starts in the shell's current directory: `cd` into the application's folder, or pass `--profile`.
+
 What the lines mean:
 
 - `@project <csproj or folder> [dotnet build arguments]` builds the project on every run (incremental, well under a second when nothing changed) and references its output, so a script never sees a stale build. Add `-c Release` or `-f net9.0` after the path when the default is not the one you want. The very first build of a session can take ten seconds or more while the build server starts.
@@ -37,11 +44,13 @@ What the lines mean:
 
 With `@host` the application runs from the project's folder, as it does under `dotnet run`, whatever folder you run `linqrunner` from. A relative path in its settings (`Data Source=app.db`) is therefore the same file the application itself uses.
 
+**When the application is already running** (the user has it up under `dotnet run`, a debugger, or an orchestrator), leave it running. `@project` notices that the build output is in use, builds to `obj/linqrunner/` in the project's folder instead, and says so in a `note:` line. The script uses your current code; the running application keeps the build it started with. `--no-build` skips building and uses the existing output, and `--assembly <path to App.dll> --host` works with no project at all; with both of those the script sees the last build, not your latest edits.
+
 A class library with no `Program.cs` needs only `@project`. If `@host` reports that the app builds no host or fails during startup, drop it and name the registration methods instead: `@service Shop.Infrastructure.DependencyInjection.AddInfrastructure` plus `@appsettings src/Shop.Api/appsettings.json`.
 
 ## The routine
 
-1. **Look names up, do not guess them.** `linqrunner --describe` lists the `Db` sets with their columns, the app's registered services, and the public types by namespace. `linqrunner --describe-type OrderService` prints a type's constructors, properties, and method signatures. One lookup is cheaper than a failed run.
+1. **Look names up, do not guess them.** `linqrunner --describe-type OrderService` prints a type's constructors, properties, method signatures, and enum values; it is the lookup you will use most, and it can be repeated in one command (`--describe-type Order --describe-type OrderStatus`). `linqrunner --describe` gives the overview: the `Db` sets, the app's registered services, and the public types by namespace. In a large solution the overview lists namespaces with counts and sets without columns; `--describe-type <Namespace>` then lists the types in one namespace and `--describe-type <Entity>` the columns of one set. If the overview is still long, send it to a file outside the repository and search that. One lookup is cheaper than a failed run.
 2. **Write the script and pipe it in**, so no file is left behind:
 
    ```bash
@@ -66,6 +75,7 @@ A script is ordinary C#: top-level statements, `await` anywhere, local functions
 - **The last line decides what is shown.** An expression with no semicolon is the result: sequences become a table, objects a property list. End with a semicolon and nothing is shown.
 - **`Dump()` shows values along the way.** It works on anything, takes an optional label, and returns its input: `orders.Dump("before").Where(...)`.
 - **Project to what matters.** `Select(o => new { o.Id, o.Total, o.Status })` answers the question; a whole entity graph buries it.
+- **Load first when a column is not plain.** A property stored as JSON or through a value converter cannot be used inside a query (`d.Data.Items.Count` fails with "could not be translated"). Filter on the plain columns, `await ...ToListAsync()`, then project in memory.
 - Already imported: `System`, `System.Linq`, `System.Collections.Generic`, `System.Threading.Tasks`, `System.Text`, plus `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Configuration` with `Services`, and `Microsoft.EntityFrameworkCore` with `Db`. Add others with `@namespace` lines at the top of the script.
 - Only `public` types and members are visible. Reach `internal` code through a public caller or reflection.
 - Directives at the top of a script add to the profile (`@namespace`, `@package`) or replace a single value (`@connection`, `@environment`).
@@ -74,7 +84,7 @@ A script is ordinary C#: top-level statements, `await` anywhere, local functions
 
 **Call a method or a handler.** Resolve it from `Services` so it gets its real dependencies; construct it by hand only when it has none. Pass the same request object the application would.
 
-**See what a query does.** End with the query and add `--sql` to print the SQL EF Core ran. To see SQL without running it, end with `query.ToQueryString()`. `--bypass-query-filters` ignores global filters such as soft delete or tenant for every query in the script; `.IgnoreQueryFilters()` does it for one query.
+**See what a query does.** End with the query and add `--sql` to print the SQL EF Core ran. To see SQL without running it, end with `query.ToQueryString()`. `--bypass-query-filters` ignores global filters such as soft delete or tenant for every query in the script; `.IgnoreQueryFilters()` does it for one query. In a multi-tenant application you will usually need it: a script has no signed-in user and so no tenant, and the tenant filter then matches nothing. Filter by the tenant column yourself to look at one tenant.
 
 **Try code that writes.** Add `--rollback`: the script runs inside a transaction on `Db` that is undone at the end, so you can run the handler, read the rows back in the same script to show the effect, and leave the database as it was. It covers that one context's connection only, not other contexts, files, messages, or HTTP calls. After `SaveChanges`, call `Db.ChangeTracker.Clear()` before reading back, so you see what the database holds and not the objects already in memory. The run ends with `rolled back: changes made through Db were not kept.` on standard error.
 
@@ -100,7 +110,13 @@ The user sees your reply, not the command's output, so put the result in the rep
 
 A script runs the application's actual code with the user's permissions against whatever the configuration points at.
 
-- Before the first run, check which database and environment are in play (`@environment`, the connection string in the app's settings). If it looks like production or shared, stop and ask.
+- Before the first run, check which database and environment are in play. Ask the context, which shows the server and database without revealing credentials:
+
+  ```csharp
+  var c = Db.Database.GetDbConnection(); new { c.DataSource, c.Database }
+  ```
+
+  Do not open the settings files to find this out; they hold the connection strings. If it looks like production or shared, stop and ask.
 - Queries are always fine. Writing is for when the user asked for it (test data, a fix) or for a `--rollback` run. Anything that reaches outside the database, such as email, payments, queues, or external APIs, needs the user's go-ahead first, because a rollback does not undo it.
 - Read a method before calling it: a harmless-looking query method can still call `EnsureCreated`, `Migrate`, or `SaveChanges`. If the side effect is small and local (creating an empty development database), go ahead and say so in the reply; otherwise ask first or use `--rollback`.
 - `--check` compiles a script against the loaded settings without running it. It is worth the extra run before a script that writes and is not under `--rollback`; put the script in a scratch file outside the repository so the same text is checked and then run.
@@ -113,6 +129,10 @@ A script runs the application's actual code with the user's permissions against 
 | A type or member does not exist | A guessed name. Use `--describe` / `--describe-type`. Or the type is not `public`. |
 | `Services` or `Db` does not exist | No `@host`/`@service`, or no `@context`, in effect. Check the profile was found with `-v`. |
 | Build failed | The project does not compile. Fix the code; the compiler output is in the message. |
+| Build failed with `file is locked by` / `MSB3026` / `MSB3027` | A running copy of the application holds the output and the automatic switch to `obj/linqrunner/` did not apply (another project's output is locked, say). Do not stop the user's application: use `--no-build`, or `--assembly <path to App.dll> --host`, and tell the user the script ran against the last build. |
+| A query returns no rows, or `Single`/`First` throws, where data exists | A global query filter, usually tenant or soft delete, with no tenant set. Add `--bypass-query-filters`. |
+| `could not be translated` | The query uses a JSON or value-converted property, or a method EF Core cannot turn into SQL. Load the rows first (`ToListAsync`), then work in memory. |
+| The application's log lines appear in the output | They are hidden unless `--logs` is given. If some still appear, the application writes to the console itself; ignore them or filter them out. |
 | The app failed during startup, or built no host | `@host` could not use this app. Read the reported exception (often a missing setting); otherwise switch to `@service` + `@appsettings`. |
 | A service cannot be resolved | With `@service`: a registration method is missing, add it. With `@host`: the app does not register it. |
 | A relative file path points somewhere unexpected | With `@host` the app runs from its project folder. Without it (`@service`), it runs from your shell's current directory: run from the folder the app normally starts in. |
