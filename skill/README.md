@@ -4,17 +4,13 @@
 
 ## Install
 
-In Claude Code (2.1.275 or later), run:
-
-```text
-/plugin install linqrunner --marketplace NicoARD/another-linq-tool
-```
-
-or from a terminal:
+From a terminal, with Claude Code 2.1.275 or later:
 
 ```powershell
 claude plugin install linqrunner --marketplace NicoARD/another-linq-tool
 ```
+
+Claude Code fetches the plugin from GitHub itself, so you do not need a copy of this repository. In the terminal version of Claude Code the same works as `/plugin install linqrunner --marketplace NicoARD/another-linq-tool`; the VS Code extension has no `/plugin` command, so use the terminal line there. Start a new session afterwards.
 
 Update it later with `claude plugin update linqrunner@another-linq-tool`.
 

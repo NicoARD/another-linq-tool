@@ -46,7 +46,7 @@ The [command-line guide](cli/README.md) covers every option, installing `linqrun
 
 **In VS Code:** [install Another LINQ Tool from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. Its [user guide](extension/README.md) covers saved profiles, collections, notebooks, and settings.
 
-**With Claude:** in Claude Code, run `/plugin install linqrunner --marketplace NicoARD/another-linq-tool`. The skill installs the tool itself when it is missing; [skill/README.md](skill/README.md) has the details.
+**With Claude:** run `claude plugin install linqrunner --marketplace NicoARD/another-linq-tool` in a terminal. The skill installs the tool itself when it is missing; [skill/README.md](skill/README.md) has the details.
 
 ## Scripts
 
