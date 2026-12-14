@@ -18,6 +18,15 @@ builder.Services.AddDbContext<TestDbContext>(options =>
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<GreetCustomerHandler>();
 
+// A library-style family: one implementation per type, registered under the interface and under
+// itself, the way Swagger example providers, validators, and message handlers are.
+foreach (var type in new[] { typeof(int), typeof(long), typeof(string), typeof(decimal), typeof(Guid), typeof(DateTime), typeof(bool) })
+{
+    var implementation = typeof(DefaultComparer<>).MakeGenericType(type);
+    builder.Services.AddSingleton(typeof(IComparer<>).MakeGenericType(type), implementation);
+    builder.Services.AddSingleton(implementation);
+}
+
 var app = builder.Build();
 
 // Nothing from here on may run under @host: the host is taken as soon as it is built.

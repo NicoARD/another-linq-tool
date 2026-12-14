@@ -23,6 +23,11 @@ public class GreetCustomerHandler(
     }
 }
 
+public class DefaultComparer<T> : IComparer<T>
+{
+    public int Compare(T? x, T? y) => Comparer<T>.Default.Compare(x, y);
+}
+
 public static class StartupMarker
 {
     public static bool RanPastBuild { get; set; }

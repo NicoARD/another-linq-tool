@@ -191,7 +191,7 @@ test('--describe lists globals, sets, services and types; --describe-type lists 
     assert.match(overview.out, /Db\s+TestModel\.TestDbContext/);
     assert.match(overview.out, /Db\.Customers\s+\(Customer\)\s+Id: int, Name: string, IsActive: bool/);
     assert.match(overview.out, /Scoped\s+GreetCustomerHandler/);
-    assert.match(overview.out, /TestApp: GreetCustomer, GreetCustomerHandler, StartupMarker/);
+    assert.match(overview.out, /TestApp: DefaultComparer<T>, GreetCustomer, GreetCustomerHandler, StartupMarker/);
 
     const members = run(['--project', app, '--describe-type', 'GreetCustomerHandler']);
     assert.equal(members.code, 0, members.err);
@@ -218,7 +218,7 @@ test('--check compiles against the loaded settings without running the script', 
 test('--describe-type lists a namespace, and --describe stays short for a large assembly', () => {
     const listed = run(['--describe-type', 'TestApp', '--project', path.join(root, 'fixtures', 'TestApp')]);
     assert.equal(listed.code, 0, listed.err);
-    assert.match(listed.out, /namespace TestApp\s+\(3 types\)\n\s+GreetCustomer, GreetCustomerHandler, StartupMarker/);
+    assert.match(listed.out, /namespace TestApp\s+\(4 types\)\n\s+DefaultComparer<T>, GreetCustomer, GreetCustomerHandler, StartupMarker/);
 
     // Hundreds of public types: namespaces with counts, not every name.
     const large = run(['--describe', '--assembly', path.join(path.dirname(cli), 'Microsoft.CodeAnalysis.dll')]);
@@ -226,6 +226,18 @@ test('--describe-type lists a namespace, and --describe stays short for a large 
     assert.match(large.out, /Microsoft\.CodeAnalysis\s+\(\d+\)/);
     assert.match(large.out, /only the namespaces are listed/);
     assert.ok(large.out.length < 2000, `overview was ${large.out.length} characters`);
+});
+
+test('--describe folds a family of library registrations into one line and --describe-type lists it', () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const overview = run(['--describe', '--project', app, '--host']);
+    assert.equal(overview.code, 0, overview.err);
+    assert.match(overview.out, /7 x\s+IComparer<T>\s+\(list them: --describe-type IComparer\)/);
+    assert.doesNotMatch(overview.out, /DefaultComparer<int>/);
+    assert.match(overview.out, /Scoped\s+GreetCustomerHandler/);
+
+    const family = run(['--describe-type', 'IComparer', '--project', app, '--host']);
+    assert.match(family.out, /registered as a service \(7\):[\s\S]*IComparer<int>\s+->\s+DefaultComparer<int>/);
 });
 
 test('--rollback undoes what the script and the application services wrote', () => {

@@ -18,6 +18,7 @@ public static class Describer
     // enough to read whole in a large solution. The detail is one --describe-type away.
     private const int MaxTypesListed = 150;
     private const int MaxSetsWithColumns = 30;
+    private const int MinFamilySize = 6;
 
     private static readonly HashSet<string> NoiseMethods = new(StringComparer.Ordinal)
     {
@@ -122,15 +123,37 @@ public static class Describer
         var registered = ServiceHost.RegisteredServices;
         var mine = registered
             .Where(service => Owns(owned, service.ServiceType) || (service.ImplementationType is not null && Owns(owned, service.ImplementationType)))
-            .Select(service =>
-                $"  {service.Lifetime,-9} {Name(service.ServiceType)}" +
-                (service.ImplementationType is null || service.ImplementationType == service.ServiceType ? string.Empty : $"  ->  {Name(service.ImplementationType)}"))
+            .ToList();
+
+        // A library that registers one implementation per message, validator, or example type
+        // (MediatR handlers, FluentValidation validators, Swagger examples) can add hundreds of lines
+        // that bury the application's own services. Each such family becomes one line.
+        var families = mine
+            .Where(service => Family(owned, service.ServiceType) is not null)
+            .GroupBy(service => Family(owned, service.ServiceType)!)
+            .Where(group => group.Count() >= MinFamilySize)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        // The same classes are often registered under their own type as well.
+        var folded = families.Values.SelectMany(group => group)
+            .Select(service => service.ImplementationType)
+            .Where(type => type is not null)
+            .ToHashSet();
+
+        var lines = mine
+            .Where(service => Family(owned, service.ServiceType) is not { } family || !families.ContainsKey(family))
+            .Where(service => !(folded.Contains(service.ServiceType) && (service.ImplementationType is null || service.ImplementationType == service.ServiceType)))
+            .Select(ServiceLine)
             .Distinct()
             .OrderBy(line => line[12..], StringComparer.Ordinal)
             .ToList();
-        foreach (var line in mine)
+        foreach (var line in lines)
         {
             text.AppendLine(line);
+        }
+
+        foreach (var (family, members) in families.OrderBy(pair => pair.Key.Name, StringComparer.Ordinal))
+        {
+            text.AppendLine($"  {members.Count} x     {Name(family)}  (list them: --describe-type {StripArity(family.Name)})");
         }
 
         if (mine.Count == 0)
@@ -139,6 +162,37 @@ public static class Describer
         }
 
         text.AppendLine($"  (+{registered.Count - mine.Count} framework and library registrations)");
+    }
+
+    private static string ServiceLine(ServiceHost.RegisteredService service) =>
+        $"  {service.Lifetime,-9} {Name(service.ServiceType)}" +
+        (service.ImplementationType is null || service.ImplementationType == service.ServiceType ? string.Empty : $"  ->  {Name(service.ImplementationType)}");
+
+    // A generic interface or base class from a library, as its open definition: IRequestHandler<,>.
+    private static Type? Family(HashSet<Assembly> owned, Type serviceType) =>
+        serviceType.IsGenericType && !Owns(owned, serviceType.GetGenericTypeDefinition()) ? serviceType.GetGenericTypeDefinition() : null;
+
+    // Under --describe-type: what is registered for this type, or for a generic type's closed forms.
+    private static void DescribeRegistrations(StringBuilder text, Type type)
+    {
+        var definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+        var registrations = ServiceHost.RegisteredServices
+            .Where(service => service.ServiceType == type
+                || (service.ServiceType.IsGenericType && service.ServiceType.GetGenericTypeDefinition() == definition))
+            .Select(ServiceLine)
+            .Distinct()
+            .OrderBy(line => line[12..], StringComparer.Ordinal)
+            .ToList();
+        if (registrations.Count == 0)
+        {
+            return;
+        }
+
+        text.AppendLine($"  registered as a service ({registrations.Count}):");
+        foreach (var line in registrations)
+        {
+            text.AppendLine("  " + line);
+        }
     }
 
     private static bool Owns(HashSet<Assembly> owned, Type type) => owned.Contains(type.Assembly);
@@ -192,6 +246,7 @@ public static class Describer
         foreach (var type in matches.Take(MaxMatches))
         {
             DescribeType(text, type);
+            DescribeRegistrations(text, type);
             text.AppendLine();
         }
 
