@@ -22,3 +22,6 @@ mcp.json
 docs/superpowers/
 *.sqlite-shm
 *.sqlite-wal
+
+# graft code index (generated locally)
+graft/
