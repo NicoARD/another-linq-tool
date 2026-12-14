@@ -1,6 +1,6 @@
 # Engine
 
-The execution engine behind `linqrunner` and the Another LINQ Tool extension. It compiles and runs C# scripts with Roslyn, loads application assemblies and NuGet packages, builds the application's services and `DbContext`, captures EF Core SQL, and serializes results into a bounded, display-ready shape.
+linqrunner runs a few lines of C# against your own .NET application, with no project around them: a script can call the application's services, query its database through EF Core, and show the result. This folder is the part that does the running, the execution engine behind the `linqrunner` command and the Another LINQ Tool extension. It compiles and runs C# scripts with Roslyn, loads application assemblies and NuGet packages, builds the application's services and `DbContext`, captures EF Core SQL, and serializes results into a bounded, display-ready shape.
 
 It is used in two ways:
 

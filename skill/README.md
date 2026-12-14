@@ -1,6 +1,18 @@
-# Claude skill
+# linqrunner skill for Claude
 
-[skills/linqrunner/SKILL.md](skills/linqrunner/SKILL.md) teaches Claude to use the [`linqrunner` command-line tool](../cli/README.md) while working in a .NET codebase. When Claude wants to know what a method returns, whether a change behaves as intended, or what SQL a query produces, it writes a short script and runs it against the project's built assemblies, instead of adding a throwaway console project, test, or endpoint.
+This skill lets Claude run small pieces of C# against your .NET application's real code and database while it works, so it can check how something behaves instead of inferring it from reading the source.
+
+Without it, when Claude needs to know what a method returns or what a table holds, it either guesses or adds a throwaway console project, test, or endpoint to your repository. With it, Claude writes a few lines, runs them against your built application, and reads the answer. For example:
+
+| You ask | Claude does |
+| --- | --- |
+| "What does `PlaceOrderHandler` return for order 42?" | Calls the handler with the application's own services and configuration, and shows the result. |
+| "Why does the dashboard show no assets for this tenant?" | Queries through your EF Core `DbContext`, shows the rows and the SQL that ran, and points out a query filter that hides them. |
+| "Did my change fix the rounding bug?" | Rebuilds the project and runs the changed method on the failing input. |
+| "Add three test customers with open invoices." | Writes them through your model, or tries the code first with everything rolled back. |
+| "How many orders have a null ship date?" | Runs the query and answers with the number, with no script left behind. |
+
+It works by driving [`linqrunner`](../cli/README.md), a command-line tool that runs C# scripts against a project. The skill, [skills/linqrunner/SKILL.md](skills/linqrunner/SKILL.md), tells Claude when to use the tool and how; you do not need to know the tool yourself.
 
 ## Install
 

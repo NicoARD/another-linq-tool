@@ -9,6 +9,8 @@ and debug with <kbd>F5</kbd> — no console project, no boilerplate.
 
 ![Another LINQ Tool in action](images/Demo.gif)
 
+A script is a few lines of C# with no project around it. It can stand alone, or it can load your own .NET application and call its services, query the database through its EF Core model, and show the result as a value, an object, or a table, in place of the throwaway console app or scratch test you would otherwise write.
+
 Another LINQ Tool is the VS Code front end of [linqrunner](https://github.com/NicoARD/another-linq-tool#readme). The same scripts run from a terminal with the `linqrunner` command-line tool, and Claude can run them through the linqrunner skill.
 
 

@@ -1,6 +1,17 @@
 # linqrunner
 
-Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the main tool of this repository. The [Another LINQ Tool VS Code extension](https://github.com/NicoARD/another-linq-tool/blob/master/extension/README.md) runs the same scripts in the editor on the same engine, so a script gives the same result in both.
+`linqrunner` runs a few lines of C# from a terminal, with no project around them. Point it at your own .NET application and those lines can call its handlers and services with their real dependencies, query the database through its EF Core model, and show what comes back as a value, an object, or a table.
+
+It replaces the throwaway console app, scratch test, or temporary endpoint you would otherwise write to answer "what does this return?" or "what is in that table?".
+
+```csharp
+@project ../src/MyApp
+@host
+
+Services.GetRequiredService<PlaceOrderHandler>().Handle(new PlaceOrder(42))
+```
+
+The same scripts run in VS Code with the [Another LINQ Tool extension](https://github.com/NicoARD/another-linq-tool/blob/master/extension/README.md), and [Claude can write and run them](https://github.com/NicoARD/another-linq-tool/blob/master/skill/README.md) while it works on your code. All three use one engine, so a script gives the same result in each.
 
 ```text
 > linqrunner examples/hello.linq
