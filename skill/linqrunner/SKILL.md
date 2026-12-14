@@ -11,7 +11,7 @@ Use it to find out or to do something once. When a behaviour should stay verifie
 
 ## Set up once per repository
 
-1. Check the tool: `linqrunner --version`. If it is missing, tell the user: it is a `dotnet tool` built from the AnotherLinqTool repository (see that repository's `cli/README.md`) and is not on NuGet.org. Ask before falling back to temporary code.
+1. Check the tool: `linqrunner --version`. If it is missing, tell the user it installs with `dotnet tool install --global AnotherLinqTool.Cli` (needs the .NET 8 SDK or newer), and ask before installing it or falling back to temporary code.
 2. Look for a `.linqrunner` folder at the repository root or in the folder of the service you are working on. If a profile for your application is there, the settings are already made: skip to step 4.
 3. Otherwise write `.linqrunner/default.linq`. In a repository with one application it goes at the root. In one with several applications or services it goes in the folder of the one you are working on (`services/Orders/.linqrunner/default.linq`), never at the root, where it would apply to all of them. Find the startup project (the one with `Program.cs`, usually the API or web project) and the `DbContext` class, then:
 

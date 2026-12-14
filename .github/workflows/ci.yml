@@ -5,6 +5,8 @@ name: CI
 # A push to the default branch whose extension version has no matching git tag also publishes
 # a GitHub release for that version, so bumping "version" in extension/package.json is the
 # only step needed to ship.
+# In the same way, a push to the default branch publishes the command-line tool to NuGet.org
+# when the <Version> in cli/LinqRunner.Cli/LinqRunner.Cli.csproj is not there yet.
 
 on:
   pull_request:
@@ -54,11 +56,19 @@ jobs:
           dotnet build fixtures/TestModel --nologo
           dotnet build fixtures/TestApp --nologo
           node --test cli/test/cli.test.js
+      - name: Pack the command-line tool
+        working-directory: .
+        run: dotnet pack cli/LinqRunner.Cli -c Release -o artifacts/nuget --nologo
       - run: npm run release:check
       - uses: actions/upload-artifact@v4
         with:
           name: another-linq-tool-vsix
           path: extension/*.vsix
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linqrunner-nupkg
+          path: artifacts/nuget/*.nupkg
           if-no-files-found: error
 
   release:
@@ -146,3 +156,35 @@ jobs:
           path: dist
       - name: Publish
         run: npx --yes @vscode/vsce@4.1.0 publish --oidc --skip-duplicate --packagePath dist/*.vsix
+
+  nuget:
+    name: Publish the command-line tool to NuGet.org
+    needs: test
+    # Uses NuGet Trusted Publishing (GitHub OIDC), so no API key is stored.
+    # Requires a Trusted Publishing policy on nuget.org for this repository and ci.yml,
+    # the NUGET_USER repository variable set to the nuget.org user name that owns the policy,
+    # and the NUGET_ENABLED repository variable set to "true".
+    # A version that NuGet.org already has is skipped, so only a new <Version> publishes.
+    if: vars.NUGET_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: nuget
+      cancel-in-progress: false
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: linqrunner-nupkg
+          path: dist
+      - name: Get a short-lived NuGet.org key
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Publish
+        run: dotnet nuget push dist/*.nupkg --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

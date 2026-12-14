@@ -12,13 +12,18 @@
     <RootNamespace>LinqRunner.Cli</RootNamespace>
     <Version>0.3.1</Version>
 
-    <!-- dotnet pack produces a .NET tool: dotnet tool install -g AnotherLinqTool.Cli -->
+    <!-- dotnet pack produces a .NET tool, published to NuGet.org by ci.yml: dotnet tool install -g AnotherLinqTool.Cli -->
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>linqrunner</ToolCommandName>
     <PackageId>AnotherLinqTool.Cli</PackageId>
     <Description>Run C# query scripts (.linq, .csx) from the command line against your own assemblies, NuGet packages, services, and EF Core models.</Description>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Authors>N-Tsoulos</Authors>
+    <PackageProjectUrl>https://github.com/NicoARD/another-linq-tool</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/NicoARD/another-linq-tool</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>linq;csharp;scripting;efcore;dotnet-tool;cli</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

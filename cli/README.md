@@ -1,6 +1,6 @@
 # linqrunner
 
-Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the main tool of this repository. The [Another LINQ Tool VS Code extension](../extension/README.md) runs the same scripts in the editor on the same engine, so a script gives the same result in both.
+Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the main tool of this repository. The [Another LINQ Tool VS Code extension](https://github.com/NicoARD/another-linq-tool/blob/master/extension/README.md) runs the same scripts in the editor on the same engine, so a script gives the same result in both.
 
 ```text
 > linqrunner examples/hello.linq
@@ -13,20 +13,33 @@ Grace  45
 
 ## Install
 
-You need the .NET 8 SDK or newer. From the repository root, either run it straight from source:
+You need the .NET 8 SDK or newer. Install it as a `dotnet tool` from [NuGet.org](https://www.nuget.org/packages/AnotherLinqTool.Cli) so `linqrunner` is on your PATH:
+
+```powershell
+dotnet tool install --global AnotherLinqTool.Cli
+```
+
+and update it later with:
+
+```powershell
+linqrunner server stop
+dotnet tool update --global AnotherLinqTool.Cli
+```
+
+Run `linqrunner server stop` before updating or uninstalling: a background process left by an earlier run (see "Repeat runs") keeps the tool's files in use.
+
+To work from a clone of the [repository](https://github.com/NicoARD/another-linq-tool) instead, run it straight from source:
 
 ```powershell
 dotnet run --project cli/LinqRunner.Cli -- examples/hello.linq
 ```
 
-or install it as a `dotnet tool` so `linqrunner` is on your PATH:
+or install your own build:
 
 ```powershell
 dotnet pack cli/LinqRunner.Cli -c Release -o artifacts
 dotnet tool install --global AnotherLinqTool.Cli --add-source artifacts
 ```
-
-The package is not published to NuGet.org; it is built locally as shown. Before updating or uninstalling the tool, run `linqrunner server stop`: a background process left by an earlier run (see "Repeat runs") keeps the tool's files in use.
 
 ## Usage
 
@@ -87,7 +100,7 @@ A script can carry its settings as directives at the top, so it needs no options
 Db.Customers.Where(c => c.IsActive)
 ```
 
-The directives are `@project`, `@host`, `@environment`, `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](../extension/README.md).
+The directives are `@project`, `@host`, `@environment`, `@assembly`, `@package`, `@namespace`, `@appsettings`, `@service`, `@context`, `@provider`, `@connection`, `@factory`, and `@efcore`. They are described in the [extension guide](https://github.com/NicoARD/another-linq-tool/blob/master/extension/README.md).
 
 - `@project <file or folder> [dotnet build arguments]` builds the project before the script runs and references whatever it produces, so a script never runs against a stale build or a guessed `bin/Debug/...` path. Arguments such as `-c Release` or `-f net9.0` choose which output; for a multi-targeted project with no `-f`, the newest framework this runtime can load is used. The first build after a while takes several seconds while the build server starts; later ones add well under a second. If the application is running at the time and holds its build output, the project is built to `obj/linqrunner/` in its folder instead, so neither gets in the other's way.
 - `@host` gives the script the application's real services, as its `Program.cs` builds them: every registration, including ones written inline, and the application's full configuration (appsettings for the environment, environment variables, user secrets). The entry point is run only until the host has been built; the web server, hosted services, and any code after `Build()` do not run. This is the same mechanism `dotnet ef` uses.
