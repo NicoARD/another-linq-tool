@@ -1,6 +1,6 @@
 # linqrunner
 
-Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the command-line counterpart of the [Another LINQ Tool VS Code extension](../extension/README.md) and uses the same execution engine, so a script gives the same result in both.
+Run a C# query script from a terminal, against your own assemblies, NuGet packages, services, and EF Core models. It is the main tool of this repository. The [Another LINQ Tool VS Code extension](../extension/README.md) runs the same scripts in the editor on the same engine, so a script gives the same result in both.
 
 ```text
 > linqrunner examples/hello.linq

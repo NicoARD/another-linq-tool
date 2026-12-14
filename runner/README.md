@@ -1,6 +1,6 @@
-# Runner
+# Engine
 
-The execution engine behind Another LINQ Tool. It compiles and runs C# scripts with Roslyn, loads application assemblies and NuGet packages, builds the application's services and `DbContext`, captures EF Core SQL, and serializes results into a bounded, display-ready shape.
+The execution engine behind `linqrunner` and the Another LINQ Tool extension. It compiles and runs C# scripts with Roslyn, loads application assemblies and NuGet packages, builds the application's services and `DbContext`, captures EF Core SQL, and serializes results into a bounded, display-ready shape.
 
 It is used in two ways:
 

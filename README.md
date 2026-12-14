@@ -1,21 +1,31 @@
-# Another LINQ Tool
+# linqrunner
 
-Run and debug C# queries against your own code, packages, services, and EF Core models without creating a console application. Write a query, run it, and see values, objects, and tables, from VS Code or from a terminal.
+Run C# against your own application without writing a throwaway program. A short script can call a handler with its real dependencies, query the database through your EF Core model, seed test data, or just compute something, and it shows the result as a value, an object, or a table.
 
-This repository holds an execution engine and three ways to use it:
+```csharp
+@project ../src/MyApp
+@host
+@namespace MyApp.Orders
 
-| Part | Folder | What it is |
+Services.GetRequiredService<PlaceOrderHandler>().Handle(new PlaceOrder(42))
+```
+
+`@project` builds the application before each run, and `@host` gives the script the services and configuration from the application's own `Program.cs`, without starting it.
+
+## The toolset
+
+linqrunner is one engine and three ways to use it. A script behaves the same in all of them.
+
+| Tool | Folder | Use it for |
 | --- | --- | --- |
-| **VS Code extension** | [extension/](extension/README.md) | Editor integration: run and debug scripts, collections and notebooks, profiles, IntelliSense, and a result panel. |
-| **Command-line tool** | [cli/](cli/README.md) | `linqrunner`: runs a script from a terminal or a build pipeline and prints the result as text, Markdown, CSV, or JSON. |
-| **Claude skill** | [skill/](skill/README.md) | Teaches Claude to use `linqrunner` to try out parts of a .NET project, instead of writing temporary test programs. |
-| **Runner** | [runner/](runner/README.md) | The engine: Roslyn compilation, assembly and NuGet loading, services and `DbContext` construction, SQL capture, and result serialization. |
+| **`linqrunner`** command-line tool | [cli/](cli/README.md) | Running a script from a terminal or a build pipeline. Output as text, Markdown, CSV, or JSON. |
+| **Another LINQ Tool** VS Code extension | [extension/](extension/README.md) | Running and debugging scripts in the editor, with IntelliSense, a result panel, script collections, and stateful notebooks. |
+| **Claude skill** | [skill/](skill/README.md) | Letting Claude use `linqrunner` to try out parts of a .NET project instead of writing temporary test programs. |
+| **Engine** | [runner/](runner/README.md) | What the tools above run on: Roslyn compilation, assembly and NuGet loading, services and `DbContext` construction, SQL capture, and result serialization. |
 
-The extension drives the runner as a separate process over JSON-RPC. The command-line tool hosts the same engine in-process. A script behaves the same in both.
+The command-line tool hosts the engine in-process. The extension starts it as a separate process and talks to it over JSON-RPC.
 
 ## Quick start
-
-**In VS Code:** [install the extension from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. The [user guide](extension/README.md) covers profiles, collections, notebooks, and settings.
 
 **In a terminal:**
 
@@ -32,9 +42,15 @@ Grace  45
 (2 rows)
 ```
 
-See the [command-line guide](cli/README.md) for options, installing it as a `dotnet tool`, and exit codes.
+The [command-line guide](cli/README.md) covers every option, installing `linqrunner` as a `dotnet tool`, and exit codes. `linqrunner --help` lists the options, and `linqrunner --describe` lists the tables, services, and types a script can use.
 
-A script can carry its own settings as directives, so the same file runs in both places with no profile and no options:
+**In VS Code:** [install Another LINQ Tool from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. Its [user guide](extension/README.md) covers saved profiles, collections, notebooks, and settings.
+
+**With Claude:** install the tool, then copy the skill as described in [skill/README.md](skill/README.md).
+
+## Scripts
+
+A script carries its own settings as directives at the top, so the same file runs in every tool with no options:
 
 ```csharp
 @assembly ../MyApp/bin/Debug/net10.0/MyApp.dll
@@ -46,19 +62,13 @@ A script can carry its own settings as directives, so the same file runs in both
 Db.Customers.Where(c => c.IsActive)
 ```
 
-To work against an application as it really runs, point at its project. `@project` builds it before each run, and `@host` gives the script the services and configuration from the application's own `Program.cs`, without starting it:
+Settings shared by many scripts go in a profile file: put the directives once in `.linqrunner/default.linq` at the root of your repository and every script below it uses them. The [command-line guide](cli/README.md#profile-files) describes profile files and every directive.
 
-```csharp
-@project ../src/MyApp
-@host
-@namespace MyApp.Orders
+Ordinary C# scripts and LINQPad-style Expression, Statements, and Program queries all run. Final expressions and `Dump()` calls are displayed; nested objects and collections are kept.
 
-Services.GetRequiredService<PlaceOrderHandler>().Handle(new PlaceOrder(42))
-```
+## Another LINQ Tool (VS Code extension)
 
-Put those directives once in `.linqrunner/default.linq` at the repository root and every script below it uses them, in VS Code and in the terminal. The [command-line guide](cli/README.md#profile-files) describes profile files, and `linqrunner --describe` lists the tables, services, and types a script can use.
-
-## VS Code extension
+The extension is the editor front end of linqrunner. It adds:
 
 | Workflow | File Types | Best For |
 | --- | --- | --- |
@@ -66,67 +76,11 @@ Put those directives once in `.linqrunner/default.linq` at the repository root a
 | Script collection | `.linqc`, `.csxc` | Independent queries with shared setup and saved results |
 | Stateful notebook | `.linqnb`, `.csxnb` | Ordered C# and Markdown cells with shared live variables |
 
-Press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run a script or the focused collection block. Set breakpoints and press <kbd>F5</kbd> to debug. Final expressions and `Dump()` calls render as inspectable values, objects, and tables.
+Press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run and <kbd>F5</kbd> to debug with breakpoints. IntelliSense uses the script's settings, including referenced projects, packages, and the typed `DbContext`. Saved profiles keep connection strings in VS Code Secret Storage.
 
-The packaged extension includes one portable roll-forward runner. It reuses a compatible installed runtime or acquires one through Microsoft's .NET Install Tool, so extension users do not need to install .NET manually or wait for a runner rebuild when a newer runtime is selected.
+The packaged extension includes the engine and reuses a compatible installed .NET runtime or acquires one through Microsoft's .NET Install Tool, so its users do not need to install .NET by hand.
 
-It supports ordinary C# scripts, LINQPad-style Expression, Statements, and Program queries, external assemblies and imports, NuGet packages, and opt-in EF Core `DbContext` profiles.
-
-Create a `.linq` script or `.linqc` collection from VS Code's **New File** picker, the Command Palette, or Explorer context menu. Both open untitled, so you can start editing without saving first. The Explorer command uses the selected folder and avoids existing filenames.
-
-Editor IntelliSense uses the active script profile, including its prelude, imports, referenced DLLs, NuGet packages, and typed `DbContext`. Profile and namespace metadata can also be completed in native directives and LINQPad query headers.
-
-LINQPad `Expression` and `Statements` query kinds are interchangeable in Another LINQ Tool. Both are executed dynamically: statements run normally, and a final expression without a semicolon is automatically displayed.
-
-Result values and `Dump()` output retain nested objects and collections. Expand their disclosure arrows in the result panel to navigate into lists and properties.
-
-### Script Collections
-
-Collections are native VS Code notebooks backed by XML, with three parts:
-
-1. **Namespaces:** an editable directive block with profile-aware completion, initially containing `@namespace System.Text`.
-2. **Shared prelude:** variables and setup rerun before each script block.
-3. **Script blocks:** independently executable C# snippets with Run, Debug, Clear Results, and Collapse/Expand controls.
-
-Select the profile in the notebook toolbar. Every block runs with that profile, the collection namespaces, and both preludes, using a fresh script submission and optional DbContext. Sibling blocks do not share variables or execution state.
-
-Results appear beneath each block by default, including nested values, console output, diagnostics, and SQL. The toolbar can redirect presentation to the existing results panel. Latest results persist inside the XML on save; clear them before sharing sensitive data. Use **XML** / **Collection UI** to switch editors, with Save/Cancel protection for pending edits.
-
-See the [collection walkthrough](extension/README.md#script-collections) for an example.
-
-### Stateful Notebooks
-
-Available starting in **1.5.1**. Independent script collections were introduced in **1.5.0**.
-
-Choose **.linqnb - Stateful C# Notebook** from New File, Explorer, or the Command Palette. Save as
-`.linqnb` or `.csxnb`; both use a separate XML-backed notebook format with
-ordinary code and Markdown cells. New notebooks start with an editable
-`@namespace System.Text` block with IntelliSense; run it before dependent
-cells, or use Run All. There is no prelude, and the namespace block follows
-normal stateful execution rather than rerunning before every cell.
-
-Run code cells individually or use **Run All Cells** to execute from top to
-bottom, skipping Markdown and stopping at the first failure. Variables,
-functions, `using` statements, and a configured `Db` persist within that
-notebook's runner process. Each notebook has its own process, isolated from
-other notebooks, scripts, and independent collections.
-
-**Restart Kernel** clears live state without clearing saved outputs.
-**Restart and Run All** rebuilds state from the document. Changing profiles
-requires a restart. Profile imports, packages, and database options apply;
-profile prelude code is not automatically executed in stateful notebooks.
-Put setup code in an ordinary cell instead.
-
-Code, Markdown, latest results, and execution order save in XML. Reopening
-a closed notebook starts a fresh kernel; saved output never restores live
-variables or database connections. Editing an executed cell does not undo
-its earlier effects. Compilation failures preserve previous state; runtime
-failures may leave mutations behind. Cancellation resets the affected kernel.
-
-Shift+Enter runs the focused code cell and F5 debugs it. Completion uses
-executed submissions, not unexecuted cells earlier in the document. The
-debugger supports cell breakpoints and stepping; simple watch expressions
-for variables from earlier submissions are bridged to Roslyn session state.
+Setup, collections, notebooks, profiles, commands, and settings are in the [extension guide](extension/README.md).
 
 ## Build From Source
 
@@ -136,7 +90,7 @@ You need:
 - Node.js 20 or newer
 - Visual Studio Code 1.85 or newer (extension only)
 
-Build the runner, the command-line tool, and the test fixture together from the repository root:
+Build the engine, the command-line tool, and the test fixtures together from the repository root:
 
 ```powershell
 dotnet build AnotherLinqTool.sln

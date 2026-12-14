@@ -9,6 +9,8 @@ and debug with <kbd>F5</kbd> — no console project, no boilerplate.
 
 ![Another LINQ Tool in action](images/Demo.gif)
 
+Another LINQ Tool is the VS Code front end of [linqrunner](https://github.com/NicoARD/another-linq-tool#readme). The same scripts run from a terminal with the `linqrunner` command-line tool, and Claude can run them through the linqrunner skill.
+
 
 ## Get Started
 
