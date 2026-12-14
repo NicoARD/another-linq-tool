@@ -14,6 +14,8 @@ public sealed class ExecuteResult
     /// <summary>Database commands executed while producing the final result or an unscoped script operation.</summary>
     public List<SqlCommandInfo>? SqlCommands { get; set; }
     public long ElapsedMs { get; set; }
+    /// <summary>What an empty result may be hiding, such as a global query filter.</summary>
+    public List<string>? Notes { get; set; }
 }
 
 public sealed class DumpNode

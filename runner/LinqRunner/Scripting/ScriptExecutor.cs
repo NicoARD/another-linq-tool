@@ -328,7 +328,7 @@ public static class ScriptExecutor
             var finalResultScope = sqlCapture.BeginScope();
             var serializedReturnValue = ResultSerializer.Serialize(state.ReturnValue, rowLimit);
             var finalSqlCommands = sqlCapture.CompleteScope(finalResultScope);
-            return Attach(new ExecuteResult
+            var succeeded = Attach(new ExecuteResult
             {
                 Status = "success",
                 Value = serializedReturnValue,
@@ -336,6 +336,8 @@ public static class ScriptExecutor
                 SqlCommands = finalSqlCommands.Count > 0 ? finalSqlCommands.ToList() : null,
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
             }, captured, sink, sqlCapture);
+            succeeded.Notes = Introspection.ResultHints.For(succeeded, dbContext, dbRequest.BypassQueryFilters);
+            return succeeded;
         }
         catch (OperationCanceledException)
         {

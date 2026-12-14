@@ -97,6 +97,12 @@ internal static class ResultRenderer
             }
         }
 
+        // Printed even under --quiet: these change what an empty result means.
+        foreach (var note in result.Notes ?? [])
+        {
+            error.WriteLine($"note: {note}");
+        }
+
         foreach (var diagnostic in result.Diagnostics ?? [])
         {
             error.WriteLine(

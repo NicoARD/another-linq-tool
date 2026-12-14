@@ -168,6 +168,8 @@ By default the script's console output is printed first, then each `Dump()` call
 
 Warnings, compile errors (as `file(line,column): error CS…`), exceptions, and `--sql` output go to standard error, so piping standard output gives you only the data.
 
+When a sequence comes back empty, a `note:` line on standard error says what may be behind it: that a global query filter applies to the entity queried (and that `--bypass-query-filters` runs the query without it), that the rows are missing even with filters bypassed, or that the sequence was a `List<object>` and so has no columns to show. These notes are printed under `-q` too.
+
 `--format markdown` prints sequences and objects as Markdown tables, `Dump()` labels in bold, and console output in a code block, ready to paste into a chat, an issue, or a document. `--format csv` prints sequences as CSV with no row count, for a spreadsheet or another program; console output moves to standard error so the CSV stays clean.
 
 `--json` replaces the text with the complete result object the extension receives: value, dumps, diagnostics, error, console output, and SQL. Use it when another program consumes the result.

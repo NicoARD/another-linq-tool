@@ -467,3 +467,33 @@ test('a rebuilt project is picked up: the background process holding the old bui
     assert.equal(after.out, 'after\n');
     assert.match(after.err, /background process started/);
 });
+
+test('an empty result says when a query filter applies or the columns are unknown, also under -q', (t) => {
+    const fixtureDir = path.join(root, 'fixtures', 'TestModel');
+    const fixture = path.join(fixtureDir, 'bin', 'Debug', 'net9.0', 'TestModel.dll');
+    if (!fs.existsSync(fixture)) {
+        t.skip('fixture not built: dotnet build fixtures/TestModel');
+        return;
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const header = [
+        `@assembly ${fixture}`,
+        '@context TestModel.TestDbContext',
+        '@provider sqlite',
+        `@connection Data Source=${path.join(dir, 'hints.sqlite')}`,
+        'Db.Database.EnsureCreated();',
+    ].join('\n') + '\n';
+
+    const filtered = run(['-', '-q'], header + 'Db.Notes.Where(note => note.Id < 0).ToList().Dump("none");\nDb.Customers.Where(c => c.Id < 0).ToList()');
+    assert.equal(filtered.code, 0, filtered.err);
+    assert.equal(filtered.err, 'note: none: 0 rows, and a global query filter applies to Note. --bypass-query-filters runs the query without it.\n');
+
+    const bypassed = run(['-', '--bypass-query-filters'], header + 'Db.Notes.Where(note => note.Id < 0).Select(note => new { note.Id }).ToList()');
+    assert.match(bypassed.err, /note: 0 rows even with the global query filter on Note bypassed\./);
+
+    const untyped = run(['-'], 'new List<object>()');
+    assert.match(untyped.err, /note: 0 rows, and the element type is object, so the columns are unknown\./);
+
+    assert.equal(run(['-'], header + 'Db.Notes.ToList()').err, '');
+    assert.match(run(['-', '-v', '--no-profile'], '1').err, /^profile none$/m);
+});

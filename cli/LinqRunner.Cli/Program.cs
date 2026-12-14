@@ -130,11 +130,19 @@ try
     {
         return Fail($"Profile '{requested}' not found: no .linqrunner/{requested}.linq in {baseDirectory} or a folder above it.", usageHint: false);
     }
-    else if (directives.ProfileName is not null && !command.Has("no-profile") && !command.Has("quiet"))
+    else
     {
-        Console.Error.WriteLine(
-            $"warning: @profile '{directives.ProfileName}' ignored: no .linqrunner/{directives.ProfileName}.linq was found. " +
-            "Profiles saved in the VS Code extension are not available here.");
+        if (directives.ProfileName is not null && !command.Has("no-profile") && !command.Has("quiet"))
+        {
+            Console.Error.WriteLine(
+                $"warning: @profile '{directives.ProfileName}' ignored: no .linqrunner/{directives.ProfileName}.linq was found. " +
+                "Profiles saved in the VS Code extension are not available here.");
+        }
+
+        if (command.Has("verbose"))
+        {
+            Console.Error.WriteLine("profile none");
+        }
     }
 
     projects = [.. directives.Projects, .. command.All("project").Select(value => ProjectReference.Parse(value, Environment.CurrentDirectory))];
