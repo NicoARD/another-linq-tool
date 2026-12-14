@@ -137,15 +137,25 @@ internal sealed class CommandLine
             Usage:
               linqrunner <script> [options]
               linqrunner - [options]            Read the script from standard input.
+              linqrunner --describe [options]   List what a script can use; no script needed.
+
+            Examples:
+              linqrunner query.linq --format markdown
+              echo "Db.Customers.Count()" | linqrunner - --project src/MyApp --host
+              linqrunner --describe --project src/MyApp --host
+              linqrunner fix.linq --rollback --sql
 
             Options:
             {string.Join(Environment.NewLine, rows.Select(row => $"  {row.Left.PadRight(width)}  {row.Right}"))}
 
             A script can carry its own settings as directives at the top, so it needs no options:
               @project, @host, @environment, @assembly, @package, @namespace, @appsettings, @service,
-              @context, @provider, @connection, @factory, @efcore
+              @context, @provider, @connection, @factory, @efcore, @profile
             Options add to repeatable directives and override single-value ones.
             Relative paths in directives resolve from the script's folder.
+
+            Settings shared by many scripts go in a profile file of directives, .linqrunner/default.linq,
+            in the script's folder or one above it. Paths in it are relative to the folder holding .linqrunner.
 
             Exit codes: 0 success, 1 the script failed, 2 bad usage or setup, 130 cancelled.
             """;
