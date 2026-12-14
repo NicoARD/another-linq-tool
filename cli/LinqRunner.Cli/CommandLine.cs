@@ -36,6 +36,7 @@ internal sealed class CommandLine
         new("sql", null, null, false, "Also print the SQL that EF Core ran."),
         new("format", null, "name", false, "Output format: text (default), markdown, csv, or json. The LINQRUNNER_FORMAT variable sets the default."),
         new("json", null, null, false, "Same as --format json: the full result object."),
+        new("no-server", null, null, false, "Run in this process instead of the background process that keeps things loaded between runs."),
         new("quiet", "q", null, false, "Do not print notes and warnings, only results and errors."),
         new("verbose", "v", null, false, "Print stack traces and timing."),
         new("help", "h", null, false, "Show this help."),
@@ -139,6 +140,7 @@ internal sealed class CommandLine
               linqrunner <script> [options]
               linqrunner - [options]            Read the script from standard input.
               linqrunner --describe [options]   List what a script can use; no script needed.
+              linqrunner server status|stop     Show or end the background processes.
 
             Examples:
               linqrunner query.linq --format markdown
@@ -158,6 +160,11 @@ internal sealed class CommandLine
             Settings shared by many scripts go in a profile file of directives, .linqrunner/default.linq,
             in the script's folder or one above it. Paths in it are relative to the folder holding .linqrunner.
             Code below the directives in a profile file runs before every script that uses it.
+
+            To make repeat runs quick, a background process keeps the compiler and the referenced assemblies
+            loaded. It ends by itself after 10 minutes without work or when a build changes those assemblies.
+            Services are still built anew for every script; static fields keep their values between runs.
+            --no-server, or LINQRUNNER_NO_SERVER=1, runs everything in the foreground.
 
             Exit codes: 0 success, 1 the script failed, 2 bad usage or setup, 130 cancelled.
             """;

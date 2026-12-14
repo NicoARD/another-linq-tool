@@ -26,7 +26,7 @@ dotnet pack cli/LinqRunner.Cli -c Release -o artifacts
 dotnet tool install --global AnotherLinqTool.Cli --add-source artifacts
 ```
 
-The package is not published to NuGet.org; it is built locally as shown.
+The package is not published to NuGet.org; it is built locally as shown. Before updating or uninstalling the tool, run `linqrunner server stop`: a background process left by an earlier run (see "Repeat runs") keeps the tool's files in use.
 
 ## Usage
 
@@ -42,6 +42,7 @@ linqrunner - [options]            Read the script from standard input.
 | `-q`, `--quiet` | Do not print notes and warnings, only results and errors. |
 | `--project <path>` | Build a project (file or folder) and reference its output. `dotnet build` arguments may follow the path in the same value. Repeatable. |
 | `--no-build` | Do not build projects; use their existing output. |
+| `--no-server` | Run in this process instead of the background process that keeps things loaded between runs. |
 | `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
 | `-i`, `--import <namespace>` | Import a namespace. Repeatable. |
 | `-p`, `--package <id[@version]>` | Restore and reference a NuGet package. Repeatable. |
@@ -142,6 +143,24 @@ Db sets (ShopDbContext)
 `--rollback` opens a transaction on `Db` before the script runs and rolls it back when it ends, whether it succeeded or failed. The script, and any application service that shares the context, can insert, update, and delete, read the outcome back, and leave the database as it was.
 
 It covers that one context's connection. Work done through another `DbContext`, another connection, or outside the database (files, messages, HTTP calls) is not undone, and code that starts its own transaction on the same context will fail because one is already open. Leave the option off to keep the changes, for example when a script exists to add test data.
+
+## Repeat runs
+
+Most of a run's time goes into starting the C# compiler and loading your application's assemblies, and neither changes from one run to the next. So the first run leaves a background process behind with both loaded, and later runs hand their script to it. On the sample application in this repository, a script that took 1.6 seconds takes 0.3 this way. The build check of `--project` is not part of that and still takes its time on every run; `--no-build` skips it.
+
+Nothing needs to be started or stopped by hand:
+
+- There is one background process per set of referenced assemblies and packages. It ends by itself after 10 minutes without work, after 200 runs, or when it grows past 1.5 GB. At most four are kept; starting a fifth ends the one unused for longest.
+- When a build changes one of its assemblies, it ends and the run starts a new one, so a script never runs old code.
+- The application's services and its `DbContext` are built anew for every script, exactly as without the background process, and each run gets its caller's environment variables and current folder. Edits to settings files therefore apply to the next run.
+- If the background process is busy with another script, cannot be started, or does not answer, the script runs in the foreground as before.
+- It loads assemblies from memory and does not keep your build output open, so builds are not blocked. A native library an assembly loads (SQLite's, for example) does stay in use until the process ends.
+
+What does carry over between scripts is static state: a static field your code sets in one script still has that value in the next, until the background process ends. If a result depends on that, run with `--no-server`.
+
+`linqrunner server status` lists the background processes with their memory use, and `linqrunner server stop` ends them. `--no-server`, or `LINQRUNNER_NO_SERVER=1` in the environment, turns the whole mechanism off. `--logs` always runs in the foreground, because the application's log lines go to the terminal. A script that reads from standard input, or that ends the process itself (`Environment.Exit`), also needs `--no-server`.
+
+The pipe the two processes talk over is open to your user account only.
 
 ## Output
 

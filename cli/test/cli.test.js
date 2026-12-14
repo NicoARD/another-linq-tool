@@ -6,13 +6,17 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 
 const root = path.resolve(__dirname, '..', '..');
 const cli = path.join(root, 'cli', 'LinqRunner.Cli', 'bin', 'Debug', 'net8.0', 'LinqRunner.Cli.dll');
 
-function run(args, input) {
-    const result = spawnSync('dotnet', [cli, ...args], { input, encoding: 'utf8', cwd: os.tmpdir() });
+// The background processes these runs leave behind are kept apart from the user's own and ended afterwards.
+const env = { ...process.env, LINQRUNNER_SERVER_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-servers-')), LINQRUNNER_SERVER_IDLE: '120' };
+after(() => spawnSync('dotnet', [cli, 'server', 'stop'], { env }));
+
+function run(args, input, extraEnv) {
+    const result = spawnSync('dotnet', [cli, ...args], { input, encoding: 'utf8', cwd: os.tmpdir(), env: { ...env, ...extraEnv } });
     return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n'), err: result.stderr.replace(/\r\n/g, '\n') };
 }
 
@@ -90,13 +94,17 @@ test('--bypass-query-filters applies to the context the application registers', 
         'Db.Notes.Count()',
     ].join('\n'));
 
-    const filtered = spawnSync('dotnet', [cli, script], { encoding: 'utf8', cwd: dir });
+    const filtered = spawnSync('dotnet', [cli, script], { encoding: 'utf8', cwd: dir, env });
     assert.equal(filtered.status, 0, filtered.stderr);
     assert.equal(filtered.stdout.trim(), '1');
 
-    const bypassed = spawnSync('dotnet', [cli, script, '--bypass-query-filters'], { encoding: 'utf8', cwd: dir });
+    const bypassed = spawnSync('dotnet', [cli, script, '--bypass-query-filters'], { encoding: 'utf8', cwd: dir, env });
     assert.equal(bypassed.status, 0, bypassed.stderr);
     assert.equal(bypassed.stdout.trim(), '2');
+
+    // One background process serves all three runs, and a query compiled one way must not be reused the other way.
+    const again = spawnSync('dotnet', [cli, script], { encoding: 'utf8', cwd: dir, env });
+    assert.equal(again.stdout.trim(), '1');
 });
 
 test('@project builds a project and references its output, with build arguments', () => {
@@ -126,7 +134,7 @@ test('@host takes the services from the application startup without running past
         'var handler = Services.GetRequiredService<GreetCustomerHandler>();',
         'handler.Handle(new GreetCustomer(1)) + " | " + StartupMarker.RanPastBuild + " | " + System.IO.Path.GetFileName(Db.Database.GetDbConnection().DataSource)',
     ].join('\n');
-    const environment = { ...process.env };
+    const environment = { ...env };
     delete environment.ASPNETCORE_ENVIRONMENT;
     delete environment.DOTNET_ENVIRONMENT;
     const runIn = (args) => {
@@ -263,7 +271,7 @@ test('code in a profile file runs before the script, and errors keep the script\
         'string Greet(int id) => Services.GetRequiredService<GreetCustomerHandler>().Handle(new GreetCustomer(id));', '',
     ].join('\n'));
     const runIn = (script, args = []) => {
-        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: dir });
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: dir, env });
         return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n'), err: result.stderr };
     };
 
@@ -291,7 +299,7 @@ test('--rollback undoes what the script and the application services wrote', () 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
     const header = `@project ${app}\n@host\n@namespace TestModel\n@context TestModel.TestDbContext\n@provider sqlite\n@connection Data Source=${path.join(dir, 'rollback.sqlite')}\n`;
     const runIn = (body, args = []) => {
-        const result = spawnSync('dotnet', [cli, '-', ...args], { input: header + body, encoding: 'utf8', cwd: dir });
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: header + body, encoding: 'utf8', cwd: dir, env });
         return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n').trim(), err: result.stderr };
     };
 
@@ -342,7 +350,7 @@ test('a profile file supplies settings to every script beneath it', () => {
         `@project ${app}\n@host\n@namespace TestApp\n@context TestModel.TestDbContext\n@provider sqlite\n@connection Data Source=${path.join(dir, 'profile.sqlite')}\n`);
     fs.writeFileSync(path.join(dir, '.linqrunner', 'prod.linq'), `@project ${app}\n@host\n@environment Production\n@namespace TestApp\n`);
     const runIn = (script, args = []) => {
-        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: path.join(dir, 'scripts') });
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: path.join(dir, 'scripts'), env });
         return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n').trim(), err: result.stderr };
     };
 
@@ -398,4 +406,64 @@ test('a script can supply its own settings with directives; options override the
 
     const overridden = run([script, '--connection', `Data Source=${path.join(dir, 'option.sqlite')}`]);
     assert.equal(overridden.out, 'option.sqlite True 3\n');
+});
+
+test('a background process serves repeat runs, with the folder and environment of each caller', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-servers-'));
+    const own = { LINQRUNNER_SERVER_HOME: home };
+    const script = 'System.Console.Write(Environment.GetEnvironmentVariable("LINQRUNNER_TEST") ?? "unset"); Environment.CurrentDirectory';
+    try {
+        const first = run(['-', '-v', '-i', 'System.Xml'], script, { ...own, LINQRUNNER_TEST: 'one' });
+        assert.match(first.err, /background process started/);
+        assert.match(first.out, /^one\n.*Temp\n$/i);
+
+        const second = run(['-', '-v', '-i', 'System.Xml'], script, own);
+        assert.match(second.err, /background process reused/);
+        assert.match(second.out, /^unset\n.*Temp\n$/i);
+
+        // A script that ends the process takes the background process with it; that is reported, and the next run starts another.
+        const ended = run(['-'], 'Environment.Exit(3);', own);
+        assert.equal(ended.code, 2);
+        assert.match(ended.err, /background process ended before the script finished/);
+        assert.equal(run(['-'], '1 + 1', own).out, '2\n');
+
+        assert.match(run(['server', 'status'], undefined, own).out, /pid \d+ +\d+ MB +1 runs/);
+        assert.match(run(['server', 'stop'], undefined, own).out, /Stopped 1 background process\./);
+        assert.equal(run(['server', 'status'], undefined, own).out, 'No background processes.\n');
+
+        for (const off of [[['--no-server'], own], [[], { ...own, LINQRUNNER_NO_SERVER: '1' }]]) {
+            const result = run(['-', '-v', ...off[0]], '1 + 1', off[1]);
+            assert.equal(result.out, '2\n');
+            assert.doesNotMatch(result.err, /background process/);
+        }
+        assert.equal(run(['server', 'status'], undefined, own).out, 'No background processes.\n');
+    } finally {
+        run(['server', 'stop'], undefined, own);
+    }
+});
+
+test('a background process ends by itself when it has had no work', async () => {
+    const own = { LINQRUNNER_SERVER_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-servers-')), LINQRUNNER_SERVER_IDLE: '3' };
+    assert.equal(run(['-'], '1 + 1', own).out, '2\n');
+    assert.match(run(['server', 'status'], undefined, own).out, /pid \d+/);
+    await new Promise(resolve => setTimeout(resolve, 6000));
+    assert.equal(fs.readdirSync(own.LINQRUNNER_SERVER_HOME).length, 0);
+});
+
+test('a rebuilt project is picked up: the background process holding the old build is replaced', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    fs.writeFileSync(path.join(dir, 'Lib.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>');
+    const write = value => fs.writeFileSync(path.join(dir, 'Answer.cs'), `public static class Answer { public const string Value = "${value}"; }`);
+
+    write('before');
+    const before = run(['-', '--project', dir, '-v'], 'Answer.Value');
+    assert.equal(before.code, 0, before.err);
+    assert.equal(before.out, 'before\n');
+    assert.match(run(['-', '--project', dir, '-v'], 'Answer.Value').err, /background process reused/);
+
+    write('after');
+    const after = run(['-', '--project', dir, '-v'], 'Answer.Value');
+    assert.equal(after.out, 'after\n');
+    assert.match(after.err, /background process started/);
 });

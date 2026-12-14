@@ -13,6 +13,22 @@ const int ExitSuccess = 0, ExitScriptFailed = 1, ExitUsage = 2, ExitCancelled = 
 
 Console.OutputEncoding = Encoding.UTF8;
 
+// The background processes that keep applications loaded between runs (see Warm).
+if (args is ["server", var verb, ..])
+{
+    switch (verb)
+    {
+        case "status" when args.Length == 2:
+            return await Warm.StatusAsync();
+        case "stop" when args.Length == 2:
+            return await Warm.StopAsync();
+        case "run" when args.Length == 3:
+            return await Warm.ServeAsync(args[2]);
+        default:
+            return Fail("Usage: linqrunner server status | linqrunner server stop");
+    }
+}
+
 CommandLine command;
 try
 {
@@ -232,24 +248,40 @@ if (describing)
         $"{(dbRequest.IsConfigured ? "Db" : "null")}, {(servicesRequest.IsConfigured ? "Services" : "null")}));"));
 }
 
-// Under --host the application runs from its content root, as it does with `dotnet run`, so relative
-// paths in its settings (a SQLite file, a log folder) mean what they mean when the application runs.
-// Every path given to this tool has been made absolute by now.
-if (servicesRequest.Host && contentRoot is not null && Directory.Exists(contentRoot))
+var request = new RunRequest
 {
-    Environment.CurrentDirectory = contentRoot;
+    Source = scriptSource,
+    RowLimit = rowLimit,
+    Assemblies = assemblyPaths,
+    Imports = [.. directives.InheritedNamespaces, .. command.All("import")],
+    Packages = [.. directives.Packages, .. command.All("package")],
+    Db = dbRequest,
+    Services = servicesRequest,
+    CompileOnly = command.Has("check") && !describing,
+
+    // Under --host the application runs from its content root, as it does with `dotnet run`, so relative
+    // paths in its settings (a SQLite file, a log folder) mean what they mean when the application runs.
+    // Every path given to this tool has been made absolute by now.
+    WorkingDirectory = servicesRequest.Host && contentRoot is not null && Directory.Exists(contentRoot)
+        ? contentRoot
+        : Environment.CurrentDirectory,
+};
+
+// A background process that already has everything loaded runs the script when it can. The
+// application's own log lines go to this process's standard error, which only a foreground run has.
+ExecuteResult? result = null;
+if (!command.Has("no-server") && !Warm.Disabled && !servicesRequest.KeepLogging)
+{
+    var warm = await Warm.TryRunAsync(request, cancellation.Token);
+    result = warm.Result;
+    Console.Error.Write(warm.ErrorOutput);
+    if (command.Has("verbose"))
+    {
+        Console.Error.WriteLine($"background process {warm.Note}{(result is null ? "; running here" : string.Empty)}");
+    }
 }
 
-var result = await ScriptExecutor.ExecuteAsync(
-    scriptSource,
-    rowLimit,
-    assemblyPaths,
-    [.. directives.InheritedNamespaces, .. command.All("import")],
-    [.. directives.Packages, .. command.All("package")],
-    dbRequest,
-    cancellation.Token,
-    servicesRequest: servicesRequest,
-    compileOnly: command.Has("check") && !describing);
+result ??= await request.RunAsync(cancellation.Token);
 
 foreach (var diagnostic in setupLines > 0 ? result.Diagnostics ?? [] : [])
 {
