@@ -19,5 +19,6 @@ extension/runner/
 
 # Misc
 mcp.json
-docs/superpowers/*.sqlite-shm
+docs/superpowers/
+*.sqlite-shm
 *.sqlite-wal
