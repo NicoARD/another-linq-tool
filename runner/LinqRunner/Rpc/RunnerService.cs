@@ -46,8 +46,16 @@ public sealed class RunnerService
     public string[] NotebookVariables() => ScriptExecutor.NotebookState?.Variables.Select(variable => variable.Name).ToArray() ?? [];
 
     [JsonRpcMethod("execute", UseSingleObjectParameterDeserialization = true)]
-    public Task<ExecuteResult> Execute(ExecuteParams parameters, CancellationToken cancellationToken) =>
-        ScriptExecutor.ExecuteAsync(
+    public Task<ExecuteResult> Execute(ExecuteParams parameters, CancellationToken cancellationToken)
+    {
+        // Under @host the application runs from its content root, as it does with `dotnet run`, so
+        // relative paths in its settings (a SQLite file, a log folder) mean what they mean there.
+        if (parameters.Host == true && Directory.Exists(parameters.ContentRoot))
+        {
+            System.Environment.CurrentDirectory = parameters.ContentRoot!;
+        }
+
+        return ScriptExecutor.ExecuteAsync(
             parameters.Source ?? string.Empty,
             parameters.RowLimit ?? 1000,
             parameters.Assemblies ?? [],
@@ -72,7 +80,11 @@ public sealed class RunnerService
             {
                 AppSettings = parameters.AppSettings ?? [],
                 Configurators = parameters.Services ?? [],
+                Host = parameters.Host ?? false,
+                Environment = parameters.Environment,
+                ContentRoot = parameters.ContentRoot,
             });
+    }
 
     [JsonRpcMethod("complete", UseSingleObjectParameterDeserialization = true)]
     public Task<CompletionResult> Complete(CompleteParams parameters, CancellationToken cancellationToken) =>
@@ -93,7 +105,7 @@ public sealed class RunnerService
             parameters.NamespacesOnly,
             cancellationToken,
             parameters.Stateful,
-            parameters.AppSettings is { Length: > 0 } || parameters.Services is { Length: > 0 });
+            parameters.AppSettings is { Length: > 0 } || parameters.Services is { Length: > 0 } || parameters.Host == true);
 
     [JsonRpcMethod("shutdown")]
     public void Shutdown() => _ = Task.Run(async () =>
@@ -145,6 +157,9 @@ public sealed class ExecuteParams
     public bool? BypassQueryFilters { get; set; }
     public string[]? AppSettings { get; set; }
     public string[]? Services { get; set; }
+    public bool? Host { get; set; }
+    public string? Environment { get; set; }
+    public string? ContentRoot { get; set; }
     public string? DebugSourcePath { get; set; }
     public int DebugSourceOffset { get; set; }
     public string? DebugSourceChecksum { get; set; }
@@ -165,6 +180,7 @@ public sealed class CompleteParams
     public string? EfCoreVersion { get; set; }
     public string[]? AppSettings { get; set; }
     public string[]? Services { get; set; }
+    public bool? Host { get; set; }
     public bool NamespacesOnly { get; set; }
 }
 

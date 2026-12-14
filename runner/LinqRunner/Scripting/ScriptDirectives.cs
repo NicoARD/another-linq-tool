@@ -58,7 +58,7 @@ public sealed class ScriptDirectives
     private static readonly HashSet<string> RunnerDirectives = new(StringComparer.OrdinalIgnoreCase) { "kind", "query", "namespace" };
 
     public List<string> Assemblies { get; } = [];
-    /// <summary>Projects to build and reference. Only the command-line tool resolves these.</summary>
+    /// <summary>Projects to build and reference. The caller builds them; the engine only loads assemblies.</summary>
     public List<ProjectReference> Projects { get; } = [];
     public List<string> Packages { get; } = [];
     public List<string> AppSettings { get; } = [];
