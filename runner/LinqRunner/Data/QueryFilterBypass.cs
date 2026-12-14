@@ -44,6 +44,36 @@ internal static class QueryFilterBypass
                 && parameters[0].ParameterType.IsArray)
             ?? throw new InvalidOperationException("Could not find DbContextOptionsBuilder.AddInterceptors(IInterceptor[]).");
         addInterceptors.Invoke(optionsBuilder, [interceptors]);
+        UseOwnQueryCache(optionsBuilder);
+    }
+
+    private static object? bypassCache;
+
+    // EF Core compiles a query once per process and the interceptor only sees it then. In a process
+    // that runs many scripts, a query first compiled with filters would keep them, and the reverse.
+    // Compiled queries live in the context's memory cache, so contexts that bypass get one of their own.
+    private static void UseOwnQueryCache(object optionsBuilder)
+    {
+        var useMemoryCache = optionsBuilder.GetType().GetMethods()
+            .FirstOrDefault(m => m.Name == "UseMemoryCache" && m.GetParameters().Length == 1);
+        var caching = Loading.UserAssemblyLoader.LoadByName("Microsoft.Extensions.Caching.Memory");
+        var cacheType = caching?.GetType("Microsoft.Extensions.Caching.Memory.MemoryCache");
+        var optionsType = caching?.GetType("Microsoft.Extensions.Caching.Memory.MemoryCacheOptions");
+        if (useMemoryCache is null || cacheType is null || optionsType is null)
+        {
+            return;
+        }
+
+        if (bypassCache?.GetType() != cacheType)
+        {
+            var constructor = cacheType.GetConstructors().FirstOrDefault(c => c.GetParameters().Length == 1);
+            bypassCache = constructor?.Invoke([Activator.CreateInstance(optionsType)]);
+        }
+
+        if (bypassCache is not null)
+        {
+            useMemoryCache.Invoke(optionsBuilder, [bypassCache]);
+        }
     }
 
     private static MethodInfo FindIgnoreQueryFilters(Assembly efCore)
