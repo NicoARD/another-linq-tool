@@ -21,7 +21,7 @@ public sealed class EfCoreCommandCapture : IObserver<DiagnosticListener>, IObser
     private readonly Dictionary<Guid, PendingCommand> pending = [];
     private readonly HashSet<int> assignedOrders = [];
     private readonly IDisposable allListenersSubscription;
-    private IDisposable? efCoreSubscription;
+    private readonly List<IDisposable> efCoreSubscriptions = [];
 
     public EfCoreCommandCapture() => allListenersSubscription = DiagnosticListener.AllListeners.Subscribe(this);
 
@@ -60,9 +60,14 @@ public sealed class EfCoreCommandCapture : IObserver<DiagnosticListener>, IObser
 
     public void OnNext(DiagnosticListener listener)
     {
-        if (listener.Name == EfCoreDiagnosticSource && efCoreSubscription is null)
+        // EF Core has one listener per set of context options, and in a process that runs many scripts
+        // the ones made for earlier runs are still there. Any of them may be the one this run's context uses.
+        if (listener.Name == EfCoreDiagnosticSource)
         {
-            efCoreSubscription = listener.Subscribe(this, IsCommandEvent);
+            lock (gate)
+            {
+                efCoreSubscriptions.Add(listener.Subscribe(this, IsCommandEvent));
+            }
         }
     }
 
@@ -99,8 +104,14 @@ public sealed class EfCoreCommandCapture : IObserver<DiagnosticListener>, IObser
 
     public void Dispose()
     {
-        efCoreSubscription?.Dispose();
         allListenersSubscription.Dispose();
+        lock (gate)
+        {
+            foreach (var subscription in efCoreSubscriptions)
+            {
+                subscription.Dispose();
+            }
+        }
     }
 
     private static bool IsCommandEvent(string name) =>
