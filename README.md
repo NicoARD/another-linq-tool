@@ -25,13 +25,24 @@ linqrunner is one engine and three ways to use it. A script behaves the same in 
 
 The command-line tool hosts the engine in-process. The extension starts it as a separate process and talks to it over JSON-RPC.
 
+## Install
+
+Each tool installs with one command, and none of them needs a copy of this repository.
+
+| Tool | Command | Needs |
+| --- | --- | --- |
+| `linqrunner` command-line tool | `dotnet tool install --global linqrunner` | .NET SDK 8 or newer |
+| VS Code extension | `code --install-extension N-Tsoulos.another-linq-tool` | VS Code |
+| Claude skill | `claude plugin install linqrunner --marketplace NicoARD/another-linq-tool` | Claude Code 2.1.275 or newer |
+
+The Claude skill installs the command-line tool itself the first time it needs it. The packages are [linqrunner on NuGet.org](https://www.nuget.org/packages/linqrunner) and [Another LINQ Tool on the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool).
+
 ## Quick start
 
-**In a terminal:**
+**In a terminal**, with a script such as [examples/hello.linq](examples/hello.linq):
 
 ```powershell
-dotnet build cli/LinqRunner.Cli
-dotnet run --project cli/LinqRunner.Cli -- examples/hello.linq
+linqrunner hello.linq
 ```
 
 ```text
@@ -42,11 +53,11 @@ Grace  45
 (2 rows)
 ```
 
-The [command-line guide](cli/README.md) covers every option, installing `linqrunner` as a `dotnet tool`, and exit codes. `linqrunner --help` lists the options, and `linqrunner --describe` lists the tables, services, and types a script can use.
+The [command-line guide](cli/README.md) covers every option, running from source, and exit codes. `linqrunner --help` lists the options, and `linqrunner --describe` lists the tables, services, and types a script can use.
 
-**In VS Code:** [install Another LINQ Tool from the Marketplace](https://marketplace.visualstudio.com/items?itemName=N-Tsoulos.another-linq-tool), create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. Its [user guide](extension/README.md) covers saved profiles, collections, notebooks, and settings.
+**In VS Code:** create a `.linq` file, and press <kbd>Shift</kbd>+<kbd>Enter</kbd>. Its [user guide](extension/README.md) covers saved profiles, collections, notebooks, and settings.
 
-**With Claude:** run `claude plugin install linqrunner --marketplace NicoARD/another-linq-tool` in a terminal. The skill installs the tool itself when it is missing; [skill/README.md](skill/README.md) has the details.
+**With Claude:** in a .NET repository, ask it to run, check, or query something ("what does this handler return for order 42?"). It picks the skill up on its own; [skill/README.md](skill/README.md) describes what it does with it.
 
 ## Scripts
 
