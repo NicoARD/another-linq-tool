@@ -39,6 +39,7 @@ linqrunner - [options]            Read the script from standard input.
 | --- | --- |
 | `--profile <name>` | Use the settings in `.linqrunner/<name>.linq`. Without it, `.linqrunner/default.linq` is used when it exists. |
 | `--no-profile` | Ignore profile files. |
+| `-q`, `--quiet` | Do not print notes and warnings, only results and errors. |
 | `--project <path>` | Build a project (file or folder) and reference its output. `dotnet build` arguments may follow the path in the same value. Repeatable. |
 | `--no-build` | Do not build projects; use their existing output. |
 | `-a`, `--assembly <path>` | Reference a DLL. Repeatable. |
@@ -114,6 +115,7 @@ Settings shared by a project's scripts go in a profile file, so no script has to
 
 - `.linqrunner/default.linq` applies to every script in that folder or below it, including one piped in from there. `@profile staging` in a script, or `--profile staging`, uses `.linqrunner/staging.linq` instead.
 - Paths in a profile are relative to the folder that contains `.linqrunner`.
+- Code below the directives runs before every script that uses the profile, so variables and helper functions declared there are available to each script. Use it for what every script would otherwise repeat, such as acting as a test user. Keep it quick and free of side effects: it also runs for a one-line query.
 - The script's own directives are layered on top: repeatable ones add to the profile's, single-value ones replace them. Options are layered on top of both.
 - `--no-profile` ignores profile files. `-v` prints which profile was used.
 - These are separate from the profiles saved in the VS Code extension, which the command-line tool cannot read.

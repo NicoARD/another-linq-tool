@@ -14,7 +14,7 @@ internal sealed class ProjectException(string message) : Exception(message);
 /// </summary>
 internal static class ProjectResolver
 {
-    public static string Resolve(ProjectReference project, bool build, bool verbose, TextWriter log)
+    public static string Resolve(ProjectReference project, bool build, bool verbose, bool quiet, TextWriter log)
     {
         var path = FindProjectFile(project.Path);
         var properties = MSBuildProperties(project.Arguments);
@@ -52,9 +52,14 @@ internal static class ProjectResolver
             properties = [.. properties, $"-p:OutDir={privateOutput}"];
             buildArguments.Add($"-p:OutDir={privateOutput}");
             (targetPath, _) = Evaluate(path, properties);
-            log.WriteLine(
-                $"note: {Path.GetFileNameWithoutExtension(path)} is running and holds its build output, so it was built to {privateOutput} instead. " +
-                "The script uses the current code; the running application does not.");
+
+            // Said once, when the folder is first used; after that only when asked for detail.
+            if (verbose || (!quiet && !Directory.Exists(privateOutput)))
+            {
+                log.WriteLine(
+                    $"note: {Path.GetFileNameWithoutExtension(path)} is running and holds its build output, so it was built to {privateOutput} instead. " +
+                    "The script uses the current code; the running application does not.");
+            }
         }
 
         if (build)
@@ -170,7 +175,69 @@ internal static class ProjectResolver
         return properties;
     }
 
+    // Asking MSBuild where a project's output goes starts a process and takes half a second or more,
+    // on every run. The answer only changes when the project file does, so it is kept beside the
+    // project's other intermediate files and reused until then.
     private static (string TargetPath, string[] Frameworks) Evaluate(string path, IReadOnlyList<string> properties)
+    {
+        var cacheFile = Path.Combine(Path.GetDirectoryName(path)!, "obj", "linqrunner.cache.json");
+        var key = $"{Stamp(path)}|{Environment.Version.Major}|{string.Join(' ', properties)}";
+        Dictionary<string, string[]> cache = [];
+        try
+        {
+            if (File.Exists(cacheFile))
+            {
+                cache = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(cacheFile)) ?? [];
+                if (cache.TryGetValue(key, out var cached) && cached.Length > 0)
+                {
+                    return (cached[0], cached[1..]);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            cache = [];
+        }
+
+        var evaluated = EvaluateWithMSBuild(path, properties);
+        try
+        {
+            // Entries for an older project file are of no further use.
+            var stamp = key[..(key.IndexOf('|') + 1)];
+            cache = cache.Where(entry => entry.Key.StartsWith(stamp, StringComparison.Ordinal)).ToDictionary(entry => entry.Key, entry => entry.Value);
+            cache[key] = [evaluated.TargetPath, .. evaluated.Frameworks];
+            Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
+            File.WriteAllText(cacheFile, JsonSerializer.Serialize(cache));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The cache is only a saving; the next run asks MSBuild again.
+        }
+
+        return evaluated;
+    }
+
+    // The project file and the files above it that can move its output: when any of them changes,
+    // the cached answer is no longer trusted.
+    private static string Stamp(string projectFile)
+    {
+        var ticks = File.GetLastWriteTimeUtc(projectFile).Ticks;
+        for (var directory = new DirectoryInfo(Path.GetDirectoryName(projectFile)!); directory is not null; directory = directory.Parent)
+        {
+            foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "global.json" })
+            {
+                var file = Path.Combine(directory.FullName, name);
+                if (File.Exists(file))
+                {
+                    ticks ^= File.GetLastWriteTimeUtc(file).Ticks * 31 + name.Length;
+                }
+            }
+        }
+
+        return ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static (string TargetPath, string[] Frameworks) EvaluateWithMSBuild(string path, IReadOnlyList<string> properties)
     {
         var (exitCode, output) = Run(["msbuild", path, "-nologo", "-getProperty:TargetPath", "-getProperty:TargetFrameworks", .. properties]);
         if (exitCode != 0)

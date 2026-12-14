@@ -412,7 +412,7 @@ Rules:
 - With `@profile <name>`, the directives extend that saved profile: repeatable ones are added, single-value ones replace the profile's.
 - `@project` builds the project each time the script is run or debugged, so the script never sees a stale build; arguments such as `-c Release` or `-f net9.0` choose which output. Completion never builds: it uses the last build.
 - With `@host` the application runs from its project folder, as with `dotnet run`. Its own log output is not shown. `@provider`, `@connection`, and `@factory` still replace the application's `DbContext` registration.
-- A profile file holds settings for every script in a repository: `.linqrunner/default.linq` in the script's folder or one above it applies when the script has no `@profile`, and `@profile <name>` uses `.linqrunner/<name>.linq` when that file exists, otherwise the saved profile of that name. Paths in a profile file are relative to the folder that contains `.linqrunner`. The `linqrunner` command-line tool reads the same files.
+- A profile file holds settings for every script in a repository: `.linqrunner/default.linq` in the script's folder or one above it applies when the script has no `@profile`, and `@profile <name>` uses `.linqrunner/<name>.linq` when that file exists, otherwise the saved profile of that name. Paths in a profile file are relative to the folder that contains `.linqrunner`. Code below the directives in a profile file runs before every script that uses it. The `linqrunner` command-line tool reads the same files.
 - `@connection` puts the connection string in the file in plain text. Keep secrets in a saved profile and reference it with `@profile` instead.
 
 Collections and notebooks keep using the profile chosen in their toolbar.

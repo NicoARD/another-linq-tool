@@ -114,7 +114,7 @@ try
     {
         return Fail($"Profile '{requested}' not found: no .linqrunner/{requested}.linq in {baseDirectory} or a folder above it.", usageHint: false);
     }
-    else if (directives.ProfileName is not null && !command.Has("no-profile"))
+    else if (directives.ProfileName is not null && !command.Has("no-profile") && !command.Has("quiet"))
     {
         Console.Error.WriteLine(
             $"warning: @profile '{directives.ProfileName}' ignored: no .linqrunner/{directives.ProfileName}.linq was found. " +
@@ -132,7 +132,7 @@ catch (FormatException ex)
     return Fail(ex.Message, usageHint: false);
 }
 
-if (directives.Framework is not null && directives.Framework != $"net{Environment.Version.Major}.0")
+if (directives.Framework is not null && directives.Framework != $"net{Environment.Version.Major}.0" && !command.Has("quiet"))
 {
     Console.Error.WriteLine(
         $"warning: @framework {directives.Framework} ignored. Running on .NET {Environment.Version.Major}; " +
@@ -175,7 +175,7 @@ try
 {
     foreach (var project in projects)
     {
-        projectAssemblies.Add(ProjectResolver.Resolve(project, build: !command.Has("no-build"), command.Has("verbose"), Console.Error));
+        projectAssemblies.Add(ProjectResolver.Resolve(project, build: !command.Has("no-build"), command.Has("verbose"), command.Has("quiet"), Console.Error));
     }
 }
 catch (ProjectException ex)
@@ -211,6 +211,16 @@ Console.CancelKeyPress += (_, e) =>
 // --describe runs a script of its own in place of the user's, so it reports exactly what a script
 // with these settings can see. The user's script supplies only its directives.
 var scriptSource = directives.Source;
+
+// A profile file's code runs ahead of the script. Compile errors are reported by the script's own
+// line numbers, so the lines the setup takes are counted and taken off again below.
+var setupLines = 0;
+if (directives.InheritedSetup is { } setup && !describing)
+{
+    scriptSource = setup + scriptSource;
+    setupLines = setup.Count(character => character == '\n');
+}
+
 if (describing)
 {
     static string Literal(string value) => "@\"" + value.Replace("\"", "\"\"") + "\"";
@@ -241,6 +251,20 @@ var result = await ScriptExecutor.ExecuteAsync(
     servicesRequest: servicesRequest,
     compileOnly: command.Has("check") && !describing);
 
+foreach (var diagnostic in setupLines > 0 ? result.Diagnostics ?? [] : [])
+{
+    if (diagnostic.Line >= setupLines)
+    {
+        diagnostic.Line -= setupLines;
+    }
+    else
+    {
+        diagnostic.Message = $"(in the profile's setup code, line {diagnostic.Line + 1}) {diagnostic.Message}";
+        diagnostic.Line = 0;
+        diagnostic.Character = 0;
+    }
+}
+
 if (command.Has("check") && !describing && result.Status == "success" && formatName != "json")
 {
     Console.WriteLine("ok: the settings load and the script compiles. It was not run.");
@@ -262,7 +286,7 @@ else
     ResultRenderer.Render(result, scriptName, command.Has("sql"), command.Has("verbose"), Console.Out, Console.Error, outputFormat);
 }
 
-if (dbRequest.Rollback && !command.Has("check") && result.Status is "success" or "runtimeError")
+if (dbRequest.Rollback && !command.Has("check") && !command.Has("quiet") && result.Status is "success" or "runtimeError")
 {
     Console.Error.WriteLine("rolled back: changes made through Db were not kept.");
 }

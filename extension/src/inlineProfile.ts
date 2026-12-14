@@ -198,6 +198,18 @@ export function headerNamespaces(text: string): string[] {
 }
 
 /**
+ * The code below a profile file's directives, which runs before every script that uses the profile.
+ * Undefined when the file holds only directives and comments.
+ */
+export function profileSetup(body: string): string | undefined {
+    const hasCode = body.split(/\r?\n/).some(line => {
+        const text = line.trim();
+        return text.length > 0 && !text.startsWith('//') && !/^@(?:namespace|kind|query)\s/i.test(text);
+    });
+    return hasCode ? body.trimEnd() : undefined;
+}
+
+/**
  * Finds the profile file `.linqrunner/<name>.linq` in `startDir` or a folder above it. Returns the
  * file and the folder its relative paths resolve against (the one that holds `.linqrunner`).
  */

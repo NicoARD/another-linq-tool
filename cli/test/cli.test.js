@@ -167,10 +167,14 @@ test('@project builds to a folder of its own while the application is running', 
         `$f = [IO.File]::Open('${assembly}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep 120`]);
     try {
         await new Promise((resolve, reject) => { holder.stdout.once('data', resolve); holder.once('exit', reject); });
-        const result = run(['-', '--project', app, '--host'],
-            'Services.GetRequiredService<TestApp.GreetCustomerHandler>().Handle(new TestApp.GreetCustomer(1))');
+        // The note is printed the first time the folder is used, and after that only with -v.
+        fs.rmSync(path.join(app, 'obj', 'linqrunner'), { recursive: true, force: true });
+        const script = 'Services.GetRequiredService<TestApp.GreetCustomerHandler>().Handle(new TestApp.GreetCustomer(1))';
+        const result = run(['-', '--project', app, '--host'], script);
         assert.equal(result.code, 0, result.err);
         assert.match(result.err, /note: TestApp is running and holds its build output, so it was built to .*obj\/linqrunner\//);
+        assert.equal(run(['-', '--project', app, '--host'], script).err, '');
+        assert.match(run(['-', '--project', app, '--host', '-v'], script).err, /note: TestApp is running/);
         assert.match(result.out, /hello from Development, Ada/);
         assert.ok(fs.existsSync(path.join(app, 'obj', 'linqrunner', 'TestApp.dll')));
     } finally {
@@ -247,6 +251,39 @@ test('a compile error for a guessed name says where the type is or what the type
     assert.equal(result.code, 1);
     assert.match(result.err, /error CS0246: .*GreetCustomerHandler is in TestApp: add '@namespace TestApp' at the top\./);
     assert.match(result.err, /error CS1061: .*Customer has: Id, IsActive, Name\./);
+});
+
+test('code in a profile file runs before the script, and errors keep the script\'s line numbers', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    fs.mkdirSync(path.join(dir, '.linqrunner'));
+    fs.writeFileSync(path.join(dir, '.linqrunner', 'default.linq'), [
+        `@project ${path.join(root, 'fixtures', 'TestApp')}`, '@host', '@namespace TestApp', '',
+        '// what every script here starts with',
+        'var tenant = "acme";',
+        'string Greet(int id) => Services.GetRequiredService<GreetCustomerHandler>().Handle(new GreetCustomer(id));', '',
+    ].join('\n'));
+    const runIn = (script, args = []) => {
+        const result = spawnSync('dotnet', [cli, '-', ...args], { input: script, encoding: 'utf8', cwd: dir });
+        return { code: result.status, out: result.stdout.replace(/\r\n/g, '\n'), err: result.stderr };
+    };
+
+    assert.equal(runIn('tenant + ": " + Greet(1)').out, 'acme: hello from Development, Ada (Development)\n');
+    const broken = runIn('var x = 1;\ntenant.Nope');
+    assert.equal(broken.code, 1);
+    assert.match(broken.err, /<stdin>\(2,8\): error CS1061/);
+    // The second lookup of the project's output comes from the cache beside its intermediate files.
+    assert.ok(fs.existsSync(path.join(root, 'fixtures', 'TestApp', 'obj', 'linqrunner.cache.json')));
+    assert.equal(runIn('tenant', ['--no-profile']).code, 1);
+});
+
+test('-q leaves only the result: no rolled-back notice', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));
+    const args = ['-', '--project', path.join(root, 'fixtures', 'TestApp'), '--host', '--context', 'TestModel.TestDbContext',
+        '--provider', 'sqlite', '--connection', `Data Source=${path.join(dir, 'quiet.sqlite')}`, '--rollback'];
+    assert.match(run(args, 'Db.Database.EnsureCreated(); 1').err, /rolled back/);
+    const quiet = run([...args, '-q'], '1');
+    assert.equal(quiet.out, '1\n');
+    assert.equal(quiet.err, '');
 });
 
 test('--rollback undoes what the script and the application services wrote', () => {

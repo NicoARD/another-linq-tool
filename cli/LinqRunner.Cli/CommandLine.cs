@@ -36,6 +36,7 @@ internal sealed class CommandLine
         new("sql", null, null, false, "Also print the SQL that EF Core ran."),
         new("format", null, "name", false, "Output format: text (default), markdown, csv, or json. The LINQRUNNER_FORMAT variable sets the default."),
         new("json", null, null, false, "Same as --format json: the full result object."),
+        new("quiet", "q", null, false, "Do not print notes and warnings, only results and errors."),
         new("verbose", "v", null, false, "Print stack traces and timing."),
         new("help", "h", null, false, "Show this help."),
         new("version", null, null, false, "Show the version."),
@@ -156,6 +157,7 @@ internal sealed class CommandLine
 
             Settings shared by many scripts go in a profile file of directives, .linqrunner/default.linq,
             in the script's folder or one above it. Paths in it are relative to the folder holding .linqrunner.
+            Code below the directives in a profile file runs before every script that uses it.
 
             Exit codes: 0 success, 1 the script failed, 2 bad usage or setup, 130 cancelled.
             """;

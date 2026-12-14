@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { ExecuteResult, RunnerClient } from './runnerClient';
 import { ResultPanel } from './resultPanel';
 import { ProfileManager, ResolvedProfile } from './profiles';
-import { applyInlineProfile, findProfileFile, headerNamespaces, INLINE_DIRECTIVES, parseScriptHeader } from './inlineProfile';
+import { applyInlineProfile, findProfileFile, headerNamespaces, INLINE_DIRECTIVES, parseScriptHeader, profileSetup } from './inlineProfile';
 import { resolveProject } from './projectResolver';
 import { ConfigPanel } from './configPanel';
 import { resolveManagedRunner, selectRunnerFramework } from './runtimeManager';
@@ -403,6 +403,7 @@ async function resolveScriptProfile(
             ...applyInlineProfile(undefined, fileHeader.inline ?? { assemblies: [], packages: [], appSettings: [], services: [] }, profileFile.baseDir),
             name: profileName ?? 'default',
             imports: headerNamespaces(fileText),
+            prelude: profileSetup(fileHeader.body),
         };
     } else if (profileName || !header.inline) {
         base = await profiles.resolveActive(profileName);

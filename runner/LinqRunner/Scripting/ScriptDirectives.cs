@@ -79,6 +79,10 @@ public sealed class ScriptDirectives
     /// <summary>Namespaces taken over from a profile file by <see cref="Inherit"/>.</summary>
     public List<string> InheritedNamespaces { get; } = [];
 
+    /// <summary>The code below a profile file's directives, which runs before every script that uses
+    /// the profile (signing in as a test user, say). Null when the profile holds only directives.</summary>
+    public string? InheritedSetup { get; private set; }
+
     /// <summary>
     /// Puts a profile file's directives underneath this script's own: the profile's lists come first
     /// and the script adds to them; a single value from the script replaces the profile's.
@@ -90,7 +94,10 @@ public sealed class ScriptDirectives
         Packages.InsertRange(0, profile.Packages);
         AppSettings.InsertRange(0, profile.AppSettings);
         Services.InsertRange(0, profile.Services);
-        InheritedNamespaces.AddRange(ScriptDocument.Parse(profile.Source).Namespaces);
+        var document = ScriptDocument.Parse(profile.Source);
+        InheritedNamespaces.AddRange(document.Namespaces);
+        var hasCode = document.Source.Split('\n').Any(line => line.Trim() is { Length: > 0 } text && !text.StartsWith("//", StringComparison.Ordinal));
+        InheritedSetup = hasCode ? document.Source.TrimEnd() + "\n" : null;
 
         // A script that names its own context or factory replaces the profile's way of creating one.
         var ownsContext = Context is not null || FactoryType is not null;

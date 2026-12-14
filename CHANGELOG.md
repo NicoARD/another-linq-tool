@@ -21,6 +21,9 @@ All notable changes to Another LINQ Tool are documented in this file.
 - `--describe` folds a family of six or more registrations of one library generic type (message handlers, validators, Swagger example providers) into a single line, and `--describe-type <that type>` lists them.
 - `linqrunner --version` shows the commit the tool was built from.
 - A compile error for a name that does not exist now ends with what corrects it: for a type, the namespace it is in and the `@namespace` line to add; for a member, the members the type does have.
+- Code below the directives in a profile file now runs before every script that uses the profile: the place for what each script in a repository would otherwise repeat, such as acting as a test user. Compile errors keep the script's own line numbers.
+- Add `-q`/`--quiet` to `linqrunner`: notes and warnings are left out, so only results and errors are printed. The note about building to `obj/linqrunner/` is now printed the first time only.
+- `linqrunner` remembers where a project's output goes (in `obj/linqrunner.cache.json`) until the project file changes, which saves about half a second on every run.
 - Add `@project <file or folder> [dotnet build arguments]`: builds the project and references its output, so a script cannot run against a stale build.
 - Bypassing global query filters now also works for a `DbContext` registered by the application's own services (`AddDbContext`), not only for one built from the profile's provider.
 - Add a Claude skill in `skill/linqrunner/` that teaches Claude to run scripts with `linqrunner` against a project's built code, in place of throwaway test programs.

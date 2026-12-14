@@ -115,6 +115,15 @@ test('a profile file is found in the script folder or above it and supplies its 
     assert.deepEqual(headerNamespaces('@project App\r\n// @namespace App.Data\r\n@namespace App\r\n'), ['App.Data', 'App']);
 });
 
+test('code below a profile file\'s directives is its setup; directives and comments alone are not', () => {
+    const { parseScriptHeader, profileSetup } = require('../out/inlineProfile');
+    const onlySettings = parseScriptHeader('@project App\n@namespace App\n// nothing else\n');
+    assert.equal(profileSetup(onlySettings.body), undefined);
+    const withCode = parseScriptHeader('@project App\n@namespace App\n\nvar tenant = "acme";\n');
+    assert.match(profileSetup(withCode.body), /var tenant = "acme";$/);
+    assert.ok(!profileSetup(withCode.body).includes('@project'));
+});
+
 test('project build arguments become MSBuild properties and a loadable framework is chosen', () => {
     const { msbuildProperties, pickFramework } = require('../out/projectResolver');
     assert.deepEqual(
