@@ -20,6 +20,7 @@ All notable changes to Another LINQ Tool are documented in this file.
 - `--describe` stays short in a large solution: past 150 public types it lists namespaces with counts, and past 30 `Db` sets it leaves out their columns. `--describe-type <Namespace>` lists the types in a namespace.
 - `--describe` folds a family of six or more registrations of one library generic type (message handlers, validators, Swagger example providers) into a single line, and `--describe-type <that type>` lists them.
 - `linqrunner --version` shows the commit the tool was built from.
+- A compile error for a name that does not exist now ends with what corrects it: for a type, the namespace it is in and the `@namespace` line to add; for a member, the members the type does have.
 - Add `@project <file or folder> [dotnet build arguments]`: builds the project and references its output, so a script cannot run against a stale build.
 - Bypassing global query filters now also works for a `DbContext` registered by the application's own services (`AddDbContext`), not only for one built from the profile's provider.
 - Add a Claude skill in `skill/linqrunner/` that teaches Claude to run scripts with `linqrunner` against a project's built code, in place of throwaway test programs.

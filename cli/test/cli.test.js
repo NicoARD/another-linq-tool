@@ -240,6 +240,15 @@ test('--describe folds a family of library registrations into one line and --des
     assert.match(family.out, /registered as a service \(7\):[\s\S]*IComparer<int>\s+->\s+DefaultComparer<int>/);
 });
 
+test('a compile error for a guessed name says where the type is or what the type has', () => {
+    const app = path.join(root, 'fixtures', 'TestApp');
+    const result = run(['-', '--project', app, '--host', '--context', 'TestModel.TestDbContext'],
+        'var handler = Services.GetRequiredService<GreetCustomerHandler>();\nDb.Customers.First().FullName');
+    assert.equal(result.code, 1);
+    assert.match(result.err, /error CS0246: .*GreetCustomerHandler is in TestApp: add '@namespace TestApp' at the top\./);
+    assert.match(result.err, /error CS1061: .*Customer has: Id, IsActive, Name\./);
+});
+
 test('--rollback undoes what the script and the application services wrote', () => {
     const app = path.join(root, 'fixtures', 'TestApp');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linqrunner-cli-'));

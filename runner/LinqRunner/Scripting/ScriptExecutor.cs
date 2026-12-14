@@ -268,7 +268,7 @@ public static class ScriptExecutor
             return new ExecuteResult
             {
                 Status = "compileError",
-                Diagnostics = Map(diagnostics),
+                Diagnostics = Map(diagnostics, compilation: script.GetCompilation()),
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
             };
         }
@@ -346,7 +346,7 @@ public static class ScriptExecutor
             return new ExecuteResult
             {
                 Status = "compileError",
-                Diagnostics = Map(ex.Diagnostics),
+                Diagnostics = Map(ex.Diagnostics, compilation: script.GetCompilation()),
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
             };
         }
@@ -477,7 +477,7 @@ public static class ScriptExecutor
         Inner = ex.InnerException is null ? null : ToError(ex.InnerException),
     };
 
-    private static List<DiagnosticInfo> Map(IEnumerable<Diagnostic> diagnostics, bool warningsOnly = false)
+    private static List<DiagnosticInfo> Map(IEnumerable<Diagnostic> diagnostics, bool warningsOnly = false, Compilation? compilation = null)
     {
         var result = new List<DiagnosticInfo>();
         foreach (var diagnostic in diagnostics)
@@ -504,7 +504,9 @@ public static class ScriptExecutor
             {
                 Severity = diagnostic.Severity.ToString().ToLowerInvariant(),
                 Id = diagnostic.Id,
-                Message = diagnostic.GetMessage(),
+                // A guessed name gets what is needed to correct it: the type's namespace, or the type's members.
+                Message = diagnostic.GetMessage() + (diagnostic.Severity == DiagnosticSeverity.Error
+                    && Introspection.CompileHints.For(diagnostic, compilation) is { } hint ? " " + hint : string.Empty),
                 Line = position.Line,
                 Character = position.Character,
             });
