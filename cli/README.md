@@ -13,17 +13,17 @@ Grace  45
 
 ## Install
 
-You need the .NET 8 SDK or newer. Install it as a `dotnet tool` from [NuGet.org](https://www.nuget.org/packages/AnotherLinqTool.Cli) so `linqrunner` is on your PATH:
+You need the .NET 8 SDK or newer. Install it as a `dotnet tool` from [NuGet.org](https://www.nuget.org/packages/linqrunner) so `linqrunner` is on your PATH:
 
 ```powershell
-dotnet tool install --global AnotherLinqTool.Cli
+dotnet tool install --global linqrunner
 ```
 
 and update it later with:
 
 ```powershell
 linqrunner server stop
-dotnet tool update --global AnotherLinqTool.Cli
+dotnet tool update --global linqrunner
 ```
 
 Run `linqrunner server stop` before updating or uninstalling: a background process left by an earlier run (see "Repeat runs") keeps the tool's files in use.
@@ -38,7 +38,7 @@ or install your own build:
 
 ```powershell
 dotnet pack cli/LinqRunner.Cli -c Release -o artifacts
-dotnet tool install --global AnotherLinqTool.Cli --add-source artifacts
+dotnet tool install --global linqrunner --add-source artifacts
 ```
 
 ## Usage

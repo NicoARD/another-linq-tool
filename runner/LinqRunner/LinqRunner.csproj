@@ -8,6 +8,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>LinqRunner</AssemblyName>
+    <!-- The command-line tool is the package named "linqrunner"; restore needs this project to have another id. -->
+    <PackageId>LinqRunner.Engine</PackageId>
+    <IsPackable>false</IsPackable>
     <RootNamespace>LinqRunner</RootNamespace>
   </PropertyGroup>
 
